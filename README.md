@@ -8,8 +8,22 @@
 
 ## Install
 
+**Mac**
+
 ```sh
 brew install tsvillain/tap/hostcall
+```
+
+**Linux**
+
+```sh
+curl -fsSL https://hostcall.tsvillain.com/install.sh | sh
+```
+
+**Windows 10 or later**, in PowerShell
+
+```powershell
+irm https://hostcall.tsvillain.com/install.ps1 | iex
 ```
 
 Then run `hostcall`. Your browser opens, you click **Create meeting**, and you get a link to share. Guests need only a browser.
@@ -32,6 +46,7 @@ go run .
 - Video and audio for up to 4 people, with a choice of camera, microphone and speaker
 - Screen sharing and chat
 - You approve each guest, so the link alone lets nobody in
+- A guest who briefly loses their connection comes back without asking you again
 - Ending the meeting disconnects everyone and closes the link
 - Works by keyboard and is built with screen readers in mind
 
@@ -76,7 +91,7 @@ The server is Go with one dependency, for WebSockets. The browser side is plain 
 
 ```sh
 go test -race ./...
-./release.sh 1.0.0   # builds archives and the Homebrew formula into dist/
+./release.sh 1.0.0   # builds archives, installers and the Homebrew formula into dist/
 ```
 
 ## License
