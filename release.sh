@@ -22,9 +22,9 @@ for target in darwin_arm64 darwin_amd64 linux_arm64 linux_amd64 windows_arm64 wi
 done
 
 cp install.sh install.ps1 dist/
-(cd dist && shasum -a 256 *.tar.gz | sed "s/ \*/  /" > checksums.txt)
+(cd dist && shasum -b -a 256 *.tar.gz | sed "s/ \*/  /" > checksums.txt)
 
-sha() { shasum -a 256 "dist/hostcall_$1.tar.gz" | cut -d' ' -f1; }
+sha() { shasum -b -a 256 "dist/hostcall_$1.tar.gz" | cut -d' ' -f1; }
 cat > dist/hostcall.rb <<EOF
 class Hostcall < Formula
   desc "Private peer-to-peer video calls, hosted from your own computer"
