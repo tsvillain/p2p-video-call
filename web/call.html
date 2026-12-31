@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Call | HostCall</title>
+  <meta name="description" content="You are invited to a private video call. Open the link in your browser to join.">
   <link rel="icon" href="/favicon.svg">
   <link rel="stylesheet" href="/style.css">
   <script type="module" src="/call.js"></script>
@@ -11,6 +12,7 @@
 <body>
   <main id="join" class="card">
     <h1>Ready to join?</h1>
+    <noscript><p>Calls need JavaScript. Turn it on in your browser, then refresh this page.</p></noscript>
     <video id="preview" autoplay muted playsinline aria-label="Your camera preview"></video>
     <form id="join-form">
       <label for="name">Your name</label>
@@ -61,6 +63,7 @@
     <div id="peek" class="peek" aria-hidden="true"></div>
     <h1 id="over-title" tabindex="-1"></h1>
     <p id="over-text"></p>
+    <button type="button" id="again" hidden></button>
   </main>
 
   <dialog id="devices" aria-labelledby="devices-title">

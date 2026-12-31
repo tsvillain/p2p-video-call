@@ -21,13 +21,19 @@ const mine = {
 // Devices picked in this tab, by the browser's name for each kind.
 const chosen = Object.fromEntries(["videoinput", "audioinput", "audiooutput"]
   .map((kind) => [kind, sessionStorage.getItem(kind) ?? ""]));
-let stream, screen, socket, myID, selfTile, unread = 0, over = false;
+let stream, screen, socket, myID, selfTile, unread = 0, over = false, left = false;
 
 // The icon always comes with a text label, so state never depends on the picture or color.
 function setButton(id, icon, label, off = false) {
   $(id).querySelector("use").setAttribute("href", `/icons.svg#${icon}`);
   $(id).querySelector("span").textContent = label;
   $(id).classList.toggle("off", off);
+}
+
+// Errors get their own color; the words alone still say what went wrong.
+function say(id, text, isError = false) {
+  $(id).textContent = text;
+  $(id).classList.toggle("error", isError);
 }
 
 // --- Joining ---
@@ -56,20 +62,22 @@ async function openCamera() {
   try {
     stream = await openChosen({ video: true, audio: true });
   } catch (err) {
-    $("join-status").textContent = {
+    $("preview").hidden = true;
+    say("join-status", {
       NotAllowedError: "Camera and microphone are blocked. Allow them in your browser's site settings, then try again.",
       NotFoundError: "No camera or microphone was found. Connect one, then try again.",
       NotReadableError: "Another app is using your camera or microphone. Close it, then try again.",
-    }[err.name] ?? "Your camera or microphone could not start. Check them, then try again.";
+    }[err.name] ?? "Your camera or microphone could not start. Check them, then try again.", true);
     $("retry").hidden = false;
     return;
   }
   stream.getAudioTracks()[0].enabled = !mine.muted;
   if (mine.cameraOff) stopCamera();
+  $("preview").hidden = false;
   $("preview").srcObject = stream;
   $("join-devices").hidden = false;
   mirrorSelf();
-  $("join-status").textContent = "";
+  say("join-status", "");
   $("join-button").disabled = false;
   if (sessionStorage.getItem(joinedKey)) join(); // refreshed during the call
 }
@@ -79,7 +87,7 @@ function join() {
   if (!name) return;
   $("join-button").disabled = true;
   $("name").disabled = true;
-  $("join-status").textContent = "Joining…";
+  say("join-status", "Joining…");
   sessionStorage.setItem("name", name);
 
   socket = new WebSocket(`${location.origin.replace(/^http/, "ws")}/ws/${meetingID}`);
@@ -102,9 +110,9 @@ function connectionLost() {
   updateTitle();
   if ($("call").hidden) {
     sessionStorage.removeItem(joinedKey);
-    finish("Could not join", "The meeting may have ended. Ask the host for a new link.");
+    finish("Could not join", "The meeting may have ended. Ask the host for a new link.", "blocked", "Try again");
   } else {
-    $("call-status").textContent = "Lost contact with the host's computer. Refresh the page to rejoin.";
+    say("call-status", "Lost contact with the host's computer. Refresh the page to rejoin.", true);
   }
 }
 
@@ -113,7 +121,7 @@ function connectionLost() {
 async function handle(msg) {
   switch (msg.type) {
     case "waiting":
-      $("join-status").textContent = "Waiting for the host to let you in.";
+      say("join-status", "Waiting for the host to let you in.");
       break;
     case "welcome":
       enterCall(msg);
@@ -128,6 +136,7 @@ async function handle(msg) {
       break;
     case "link-lost":
       $("invite").textContent = "The invite link stopped working. To invite more people, end this meeting and create a new one.";
+      if (!peers.size) updateStatus(); // it suggests copying the link
       break;
     case "peer-joined":
       removeRequest(msg.id);
@@ -142,19 +151,19 @@ async function handle(msg) {
       break;
     case "name-required":
       sessionStorage.removeItem(joinedKey);
-      finish("Name needed", "Refresh the page and enter your name.");
+      finish("Name needed", "Enter your name before you join.", "blocked", "Try again");
       break;
     case "declined":
       sessionStorage.removeItem(joinedKey);
-      finish("The host did not let you in", "If you think this is a mistake, contact the host, then open the link again.");
+      finish("The host did not let you in", "If you think this is a mistake, contact the host, then ask again.", "blocked", "Ask again");
       break;
     case "busy":
       sessionStorage.removeItem(joinedKey);
-      finish("Too many people are waiting", "Open the link again in a few minutes.");
+      finish("Too many people are waiting", "Wait a few minutes, then try again.", "blocked", "Try again");
       break;
     case "full":
       sessionStorage.removeItem(joinedKey);
-      finish("This meeting is full", "Ask the host to let you know when someone leaves, then open the link again.");
+      finish("This meeting is full", "Ask the host to let you know when someone leaves, then try again.", "blocked", "Try again");
       break;
     case "replaced":
       finish("Open in another tab", "You joined this meeting from another tab. You can close this one.", "sleeping");
@@ -338,7 +347,7 @@ async function toggleCamera() {
     await sendVideo();
   } catch (err) {
     console.error("camera change failed", err);
-    $("call-status").textContent = "Your camera could not start. Check that it is allowed and not in use, then try again.";
+    say("call-status", "Your camera could not start. Check that it is allowed and not in use, then try again.", true);
   } finally {
     $("camera").disabled = false;
   }
@@ -368,7 +377,7 @@ async function listDevices() {
 }
 
 async function openDevices() {
-  $("device-status").textContent = "";
+  say("device-status", "");
   await listDevices();
   $("devices").showModal();
 }
@@ -423,7 +432,7 @@ async function changeDevice(kind) {
   const id = $(kind).value;
   const selects = document.querySelectorAll("#devices select");
   for (const s of selects) s.disabled = true;
-  $("device-status").textContent = "Switching…";
+  say("device-status", "Switching…");
   try {
     await { videoinput: useCamera, audioinput: useMicrophone, audiooutput: useSpeaker }[kind](id);
     chosen[kind] = id;
@@ -432,7 +441,7 @@ async function changeDevice(kind) {
       ? "This camera is used when you start your video." : "Switched.";
   } catch (err) {
     console.warn("could not switch device", err);
-    $("device-status").textContent = "That device could not start. Check that it is connected and not in use by another app.";
+    say("device-status", "That device could not start. Check that it is connected and not in use by another app.", true);
   } finally {
     if (!over) await listDevices();
     $(kind).focus();
@@ -465,7 +474,7 @@ async function startSharing() {
   } catch (err) {
     console.warn("screen sharing did not start", err);
     if (mine.sharing) stopSharing();
-    $("call-status").textContent = "Screen sharing did not start. If you did not cancel it, allow screen recording for your browser in your computer's settings.";
+    say("call-status", "Screen sharing did not start. If you did not cancel it, allow screen recording for your browser in your computer's settings.", true);
   } finally {
     updateShareButton();
   }
@@ -612,7 +621,10 @@ function addTile(name, fullName = name) {
 }
 
 function updateStatus() {
-  $("call-status").textContent = peers.size ? "" : "Nobody else is here yet.";
+  const canInvite = !$("invite").hidden && $("link"); // the link is removed if it stops working
+  say("call-status", peers.size ? "" : canInvite
+    ? "Nobody else is here yet. Copy the link and send it to your guests."
+    : "Nobody else is here yet.");
 }
 
 function hangUp() {
@@ -623,7 +635,7 @@ function hangUp() {
   screen?.stop();
 }
 
-function finish(title, text, mood = "blocked") {
+function finish(title, text, mood, again = "") {
   hangUp();
   $("devices").close();
   $("join").hidden = $("call").hidden = true;
@@ -631,12 +643,18 @@ function finish(title, text, mood = "blocked") {
   document.title = `${title} | HostCall`;
   $("over-title").textContent = title;
   $("over-text").textContent = text;
+  $("again").textContent = again;
+  $("again").hidden = !again;
   $("over").hidden = false;
   showPeek($("peek"), mood);
   $("over-title").focus();
 }
 
 $("join-form").addEventListener("submit", (e) => { e.preventDefault(); join(); });
+$("again").addEventListener("click", () => {
+  if (left) sessionStorage.setItem(joinedKey, "1"); // straight back in; the host has only 30 seconds
+  location.reload();
+});
 $("retry").addEventListener("click", openCamera);
 $("copy").addEventListener("click", async () => {
   try {
@@ -673,22 +691,23 @@ $("chat-form").addEventListener("submit", (e) => {
 });
 $("leave").addEventListener("click", () => {
   sessionStorage.removeItem(joinedKey);
+  left = true;
   finish("You left the call", hostKey
-    ? "The meeting ends in 30 seconds unless you refresh this page and rejoin."
-    : "To come back, open the link again. The host will need to let you in.", "idle");
+    ? "The meeting ends in 30 seconds unless you rejoin."
+    : "If you rejoin, the host will need to let you in again.", "idle", "Rejoin");
 });
 $("end").addEventListener("click", () => $("confirm-end").showModal());
 $("confirm-end").addEventListener("close", async () => {
   if ($("confirm-end").returnValue !== "end") return;
   $("confirm-end").returnValue = "";
   $("end").disabled = true;
-  $("call-status").textContent = "Ending the meeting…";
+  say("call-status", "Ending the meeting…");
   try {
     const res = await hostAction("end"); // the server then sends "ended"
     if (!res.ok) throw new Error();
   } catch {
     if (over) return;
-    $("call-status").textContent = "Could not end the meeting. Try again, or stop HostCall with Ctrl+C.";
+    say("call-status", "Could not end the meeting. Try again, or stop HostCall with Ctrl+C.", true);
     $("end").disabled = false;
   }
 });
