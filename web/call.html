@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Call | p2pcall</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/call.js"></script>
+</head>
+<body>
+  <main id="join" class="card">
+    <h1>Ready to join?</h1>
+    <video id="preview" autoplay muted playsinline aria-label="Your camera preview"></video>
+    <form id="join-form">
+      <label for="name">Your name</label>
+      <input id="name" required maxlength="40" autocomplete="name">
+      <button type="submit" id="join-button" disabled>Join call</button>
+    </form>
+    <p id="join-status" class="status" role="status">Allow camera and microphone access to continue.</p>
+    <button type="button" id="retry" class="secondary" hidden>Try again</button>
+  </main>
+
+  <main id="call" hidden>
+    <h1 class="visually-hidden">Call</h1>
+    <div id="invite" hidden>
+      <label for="link">Invite link</label>
+      <input id="link" readonly>
+      <button type="button" id="copy" class="secondary">Copy link</button>
+    </div>
+    <p id="call-status" class="status" role="status"></p>
+    <div id="tiles"></div>
+    <div id="controls">
+      <button type="button" id="leave" class="secondary">Leave</button>
+      <button type="button" id="end" class="danger" hidden>End meeting</button>
+    </div>
+  </main>
+
+  <main id="over" class="card" hidden>
+    <h1 id="over-title" tabindex="-1"></h1>
+    <p id="over-text"></p>
+  </main>
+
+  <dialog id="confirm-end" aria-labelledby="confirm-title">
+    <h2 id="confirm-title">End the meeting for everyone?</h2>
+    <p>Everyone is disconnected and the link stops working.</p>
+    <form method="dialog">
+      <button value="cancel" class="secondary">Keep talking</button>
+      <button value="end" class="danger">End meeting</button>
+    </form>
+  </dialog>
+</body>
+</html>
