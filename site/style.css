@@ -155,7 +155,7 @@ footer li a { display: block; padding: var(--s-75) 0; }
 @media (max-width: 720px) {
   .heading-1, .heading-2 { font-size: 36px; line-height: 40px; }
   section { padding: var(--s-700) 0; }
-  .wrap { padding: 0 var(--s-200); }
+  .wrap { padding-inline: var(--s-200); }
   .nav { left: var(--s-200); right: var(--s-200); transform: none; justify-content: space-between; }
   .toggle { display: block; }
   .js .nav .menu { position: absolute; z-index: -1; top: -17px; left: -17px; width: 100vw; height: 100dvh; display: flex; flex-direction: column; gap: var(--s-200); padding: 120px var(--s-300); background: var(--bg); visibility: hidden; opacity: 0; transition: opacity 300ms var(--curve), visibility 300ms; }

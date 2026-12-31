@@ -46,6 +46,9 @@ h2 { margin: 0 0 8px; font-size: 18px; font-weight: 600; }
 label { display: block; font-size: 14px; font-weight: 500; }
 [hidden] { display: none !important; }
 
+.report { margin: 16px 0 -16px; font-size: 14px; }
+.report a { display: inline-block; padding: 12px 0; color: var(--primary); }
+
 .status { margin: 16px 0 0; }
 .status:empty { display: none; }
 .status.error { color: var(--error); }

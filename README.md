@@ -94,6 +94,10 @@ go test -race ./...
 ./release.sh 1.0.0   # builds archives, installers and the Homebrew formula into dist/
 ```
 
+## Report a bug
+
+[Open a bug report](https://github.com/tsvillain/p2p-video-call/issues/new?template=bug.yml) on GitHub. Reports are public, so leave out meeting links and names.
+
 ## License
 
 [MIT](LICENSE). Third-party work is listed in [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES). Peek, the visitor in the logo, moves thanks to [Animated Agents](https://github.com/latecheckout/lca-animated-agents) by Late Checkout.

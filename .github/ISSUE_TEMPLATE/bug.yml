@@ -1,0 +1,34 @@
+name: Report a bug
+description: Something in HostCall did not work.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "**This report is public.** Leave out meeting links, names, chat messages and the private host link (the address with a `#` in it)."
+  - type: textarea
+    id: what
+    attributes:
+      label: What went wrong?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: dropdown
+    id: role
+    attributes:
+      label: Were you the host or a guest?
+      options: [Host, Guest, Not in a call]
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Browser and device
+      placeholder: Chrome on a Windows laptop
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: HostCall version
+      description: "Hosts only: run `hostcall -version`."
+      placeholder: 1.0.1
