@@ -1,0 +1,29 @@
+# Runs the public install commands from the README on clean machines.
+name: install
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - run: brew install tsvillain/tap/hostcall
+      - run: hostcall -version && cloudflared --version
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - run: curl -fsSL https://hostcall.tsvillain.com/install.sh | sh
+      - run: ~/.local/bin/hostcall -version && ~/.local/bin/cloudflared --version
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - shell: powershell
+        run: |
+          irm https://hostcall.tsvillain.com/install.ps1 | iex
+          hostcall -version
+          cloudflared --version
