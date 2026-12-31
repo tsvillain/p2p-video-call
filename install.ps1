@@ -31,7 +31,7 @@
       Copy-Item "$tmp\cloudflared.exe" $dir
     }
   } finally {
-    Remove-Item -Recurse -Force $tmp
+    Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue # leftovers must not fail the install
   }
 
   $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')

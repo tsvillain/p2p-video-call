@@ -2,6 +2,7 @@
 # Builds the release archives, checksums, installers and Homebrew formula into dist/. It publishes nothing.
 # Usage: ./release.sh 1.0.0
 set -eu
+export COPYFILE_DISABLE=1 # keeps macOS tar from adding hidden ._ files, which break cleanup on Windows
 version=${1:?usage: ./release.sh VERSION}
 url=${BASE_URL:-https://github.com/tsvillain/p2p-video-call/releases/download/v$version}
 
