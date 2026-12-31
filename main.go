@@ -32,7 +32,10 @@ func (s *server) handler() http.Handler {
 	mux.Handle("GET /", http.FileServerFS(web))
 	mux.HandleFunc("GET /m/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if s.find(r.PathValue("id")) == nil {
-			http.Error(w, "This meeting does not exist.", http.StatusNotFound)
+			page, _ := fs.ReadFile(web, "not-found.html") // embedded, so it is always there
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(http.StatusNotFound)
+			w.Write(page)
 			return
 		}
 		http.ServeFileFS(w, r, web, "call.html")

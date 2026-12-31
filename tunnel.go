@@ -53,7 +53,7 @@ func startTunnel(ctx context.Context, target string) (*tunnel, error) {
 
 	ready := make(chan string, 1)
 	done := make(chan struct{})
-	var lastError string // read only after done is closed
+	var lastLine string // when cloudflared gives up, its last line says why; read only after done is closed
 	go func() {
 		defer close(done)
 		var url string
@@ -63,8 +63,9 @@ func startTunnel(ctx context.Context, target string) (*tunnel, error) {
 			if u := findTunnelURL(line); u != "" && url == "" {
 				url = u
 			}
-			if strings.Contains(line, " ERR ") || strings.Contains(line, "failed to") {
-				lastError = line
+			// The empty config is deliberate, so its warning is never the cause.
+			if strings.TrimSpace(line) != "" && !strings.Contains(line, "Configuration file") {
+				lastLine = line
 			}
 			if url != "" && strings.Contains(line, "Registered tunnel connection") {
 				select {
@@ -83,9 +84,9 @@ func startTunnel(ctx context.Context, target string) (*tunnel, error) {
 		return &tunnel{url: url, stop: stop, done: done}, nil
 	case <-done:
 		cancel()
-		return nil, fmt.Errorf("cloudflared stopped before the link was ready. %s", lastError)
+		return nil, fmt.Errorf("Cloudflare did not provide a link. Wait a moment, then try again. Details: %s", lastLine)
 	case <-time.After(30 * time.Second):
 		stop()
-		return nil, fmt.Errorf("the link was not ready after 30 seconds. %s", lastError)
+		return nil, errors.New("the link was not ready after 30 seconds. Check your internet connection, then try again")
 	}
 }

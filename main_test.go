@@ -17,6 +17,7 @@ func TestHandler(t *testing.T) {
 		{"/", "<title>p2pcall</title>", http.StatusOK},
 		{"/style.css", "--primary", http.StatusOK},
 		{"/missing", "", http.StatusNotFound},
+		{"/m/unknown", "This meeting does not exist", http.StatusNotFound},
 	} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("GET", tc.path, nil))

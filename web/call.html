@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Call | p2pcall</title>
+  <link rel="icon" href="/logo.svg">
   <link rel="stylesheet" href="/style.css">
   <script type="module" src="/call.js"></script>
 </head>
@@ -22,7 +23,8 @@
   </main>
 
   <main id="call" hidden>
-    <h1 class="visually-hidden">Call</h1>
+    <h1 id="call-title" class="visually-hidden" tabindex="-1">Call</h1>
+    <p id="announce" class="visually-hidden" role="status"></p>
     <div id="invite" hidden>
       <label for="link">Invite link</label>
       <input id="link" readonly>
@@ -31,14 +33,14 @@
     <p id="call-status" class="status" role="status"></p>
     <div id="requests" role="log" aria-label="Join requests"></div>
     <div id="tiles"></div>
-    <div id="controls">
-      <button type="button" id="mic" class="secondary">Mute</button>
-      <button type="button" id="camera" class="secondary">Turn camera off</button>
-      <button type="button" id="call-devices" class="secondary">Devices</button>
-      <button type="button" id="share" class="secondary">Share screen</button>
-      <button type="button" id="chat-toggle" class="secondary" aria-expanded="false" aria-controls="chat">Chat</button>
-      <button type="button" id="leave" class="secondary">Leave</button>
-      <button type="button" id="end" class="danger" hidden>End meeting</button>
+    <div id="controls" role="group" aria-label="Call controls">
+      <button type="button" id="mic"><svg class="icon" aria-hidden="true"><use href="/icons.svg#mic"/></svg><span>Mute</span></button>
+      <button type="button" id="camera"><svg class="icon" aria-hidden="true"><use href="/icons.svg#camera"/></svg><span>Stop video</span></button>
+      <button type="button" id="call-devices"><svg class="icon" aria-hidden="true"><use href="/icons.svg#devices"/></svg><span>Devices</span></button>
+      <button type="button" id="share"><svg class="icon" aria-hidden="true"><use href="/icons.svg#share"/></svg><span>Share screen</span></button>
+      <button type="button" id="chat-toggle" aria-expanded="false" aria-controls="chat"><svg class="icon" aria-hidden="true"><use href="/icons.svg#chat"/></svg><span>Chat</span></button>
+      <button type="button" id="leave"><svg class="icon" aria-hidden="true"><use href="/icons.svg#leave"/></svg><span>Leave</span></button>
+      <button type="button" id="end" class="danger" hidden><svg class="icon" aria-hidden="true"><use href="/icons.svg#end"/></svg><span>End meeting</span></button>
     </div>
     <section id="chat" aria-labelledby="chat-title" hidden>
       <div class="chat-head">

@@ -13,7 +13,7 @@
 
 body {
   margin: 0;
-  min-height: 100vh;
+  min-height: 100dvh;
   display: grid;
   place-items: center;
   padding: 24px;
@@ -30,6 +30,8 @@ body {
   border: 1px solid var(--border);
   border-radius: 16px;
 }
+
+.logo { display: block; width: 48px; height: 48px; margin-bottom: 16px; }
 
 h1 { margin: 0 0 8px; font-size: 28px; font-weight: 700; line-height: 1.2; }
 p { margin: 0 0 24px; color: var(--muted); }
@@ -115,7 +117,63 @@ body:not(.rear-camera) :is(#preview, .self:not(.sharing) video) { transform: sca
 }
 
 #invite, #controls { display: flex; align-items: center; justify-content: center; gap: 8px; }
-#controls { position: sticky; bottom: 16px; z-index: 1; flex-wrap: wrap; }
+/* Always in reach, icon above label. */
+#controls {
+  position: sticky;
+  bottom: 16px;
+  z-index: 1;
+  flex-wrap: wrap;
+  align-self: center;
+  max-width: 100%;
+  padding: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+}
+
+#controls button {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 72px;
+  min-height: 56px;
+  padding: 4px 8px;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.2;
+}
+
+#controls button:hover:not(:disabled) { background: var(--bg); }
+#controls button.off { color: var(--error); }
+#controls button.danger, #controls button.danger:hover { background: var(--error); color: #FFFFFF; }
+
+.icon {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.badge {
+  position: absolute;
+  top: 4px;
+  left: calc(50% + 6px);
+  min-width: 20px;
+  padding: 0 4px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 20px;
+}
+
 #invite label { flex: none; }
 #invite input { max-width: 480px; margin: 0; }
 #invite button, #controls button { width: auto; flex: none; }
@@ -131,14 +189,14 @@ body:not(.rear-camera) :is(#preview, .self:not(.sharing) video) { transform: sca
 
 /* One tile: leave room for the invite link, join requests and controls. */
 #tiles:not(:has(figure:nth-child(2))) {
-  width: min(100%, max(320px, (100vh - 320px) * 16 / 9));
+  width: min(100%, max(320px, (100dvh - 350px) * 16 / 9));
   margin: 0 auto;
 }
 
 /* Two rows: narrow the grid so both fit above the controls. */
 @media (min-width: 900px) {
   #tiles:has(figure:nth-child(3)) {
-    width: min(100%, max(496px, (100vh - 200px) * 16 / 9));
+    width: min(100%, max(496px, (100dvh - 230px) * 16 / 9));
     margin: 0 auto;
   }
 }
@@ -152,7 +210,7 @@ body:not(.rear-camera) :is(#preview, .self:not(.sharing) video) { transform: sca
 }
 
 #tiles:has(figure.sharing) figure:not(.sharing) { flex: 0 0 160px; }
-#tiles figure.sharing { order: -1; flex: 1 0 100%; height: min(75vw, max(240px, 100vh - 340px)); }
+#tiles figure.sharing { order: -1; flex: 1 0 100%; height: min(75vw, max(240px, 100dvh - 370px)); }
 .sharing video { height: 100%; aspect-ratio: auto; object-fit: contain; }
 #tiles:has(figure.sharing) figure:not(.sharing) figcaption { left: 8px; bottom: 8px; max-width: calc(100% - 16px); }
 
@@ -238,7 +296,14 @@ dialog::backdrop { background: rgb(43 38 34 / 0.4); }
 dialog form { display: flex; gap: 8px; }
 
 @media (max-width: 720px) {
-  .chat-open { padding-right: 24px; }
+  body { padding: 16px; }
+  .card { padding: 24px; }
+  .chat-open { padding-right: 16px; }
+  #controls { gap: 4px; bottom: 8px; }
+  #controls button { min-width: 60px; padding: 4px; font-size: 12px; }
+  .request { flex-wrap: wrap; padding: 16px; }
+  .request p { flex-basis: 100%; }
+  .request button { flex: 1; }
   #chat { inset: 0; width: auto; border: 0; border-radius: 0; }
   #invite { flex-wrap: wrap; }
   #invite input { flex: 1; min-width: 0; }

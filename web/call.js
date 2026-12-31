@@ -22,6 +22,13 @@ const chosen = Object.fromEntries(["videoinput", "audioinput", "audiooutput"]
   .map((kind) => [kind, sessionStorage.getItem(kind) ?? ""]));
 let stream, screen, socket, myID, selfTile, unread = 0, over = false;
 
+// The icon always comes with a text label, so state never depends on the picture or color.
+function setButton(id, icon, label, off = false) {
+  $(id).querySelector("use").setAttribute("href", `/icons.svg#${icon}`);
+  $(id).querySelector("span").textContent = label;
+  $(id).classList.toggle("off", off);
+}
+
 // --- Joining ---
 
 const exactly = (id) => (id ? { deviceId: { exact: id } } : {});
@@ -91,6 +98,7 @@ const send = (msg) => {
 function connectionLost() {
   if (over) return;
   $("requests").replaceChildren(); // the host can no longer answer these
+  updateTitle();
   if ($("call").hidden) {
     sessionStorage.removeItem(joinedKey);
     finish("Could not join", "The meeting may have ended. Ask the host for a new link.");
@@ -123,6 +131,7 @@ async function handle(msg) {
     case "peer-joined":
       removeRequest(msg.id);
       addPeer(msg);
+      $("announce").textContent = `${msg.name} joined.`;
       break;
     case "peer-left":
       removePeer(msg.id);
@@ -176,6 +185,7 @@ function enterCall({ id, role, url }) {
     $("end").hidden = false;
   }
   updateStatus();
+  $("call-title").focus(); // the join form is gone, so give the keyboard a new starting point
 }
 
 // --- Direct connections ---
@@ -274,6 +284,7 @@ function removePeer(id) {
   if (!peer) return;
   peer.pc.close();
   peer.tile.remove();
+  if (!over) $("announce").textContent = `${peer.name} left.`;
   peers.delete(id);
   updateStatus();
   updateShareButton();
@@ -284,8 +295,8 @@ function removePeer(id) {
 function showMine() {
   sessionStorage.setItem("muted", mine.muted ? "1" : "");
   sessionStorage.setItem("cameraOff", mine.cameraOff ? "1" : "");
-  $("mic").textContent = mine.muted ? "Unmute" : "Mute";
-  $("camera").textContent = mine.cameraOff ? "Turn camera on" : "Turn camera off";
+  setButton("mic", mine.muted ? "mic-off" : "mic", mine.muted ? "Unmute" : "Mute", mine.muted);
+  setButton("camera", mine.cameraOff ? "camera-off" : "camera", mine.cameraOff ? "Start video" : "Stop video", mine.cameraOff);
   selfTile.show(mine);
   for (const { state } of peers.values()) {
     if (state.readyState === "open") state.send(JSON.stringify(mine));
@@ -417,7 +428,7 @@ async function changeDevice(kind) {
     chosen[kind] = id;
     sessionStorage.setItem(kind, id);
     $("device-status").textContent = kind === "videoinput" && mine.cameraOff
-      ? "This camera is used when you turn your camera on." : "Switched.";
+      ? "This camera is used when you start your video." : "Switched.";
   } catch (err) {
     console.warn("could not switch device", err);
     $("device-status").textContent = "That device could not start. Check that it is connected and not in use by another app.";
@@ -430,7 +441,7 @@ async function changeDevice(kind) {
 // --- Screen sharing ---
 
 function updateShareButton() {
-  $("share").textContent = mine.sharing ? "Stop sharing" : "Share screen";
+  setButton("share", mine.sharing ? "share-stop" : "share", mine.sharing ? "Stop sharing" : "Share screen", mine.sharing);
   $("share").disabled = !mine.sharing && [...peers.values()].some((p) => p.sharing);
 }
 
@@ -494,7 +505,16 @@ function addChat(name, text) {
 }
 
 function updateChatButton() {
-  $("chat-toggle").textContent = unread ? `Chat (${unread} new)` : "Chat";
+  $("chat-toggle").querySelector(".badge")?.remove();
+  if (unread) {
+    const badge = document.createElement("span");
+    badge.className = "badge";
+    const hint = document.createElement("span");
+    hint.className = "visually-hidden";
+    hint.textContent = " new";
+    badge.append(unread > 99 ? "99+" : String(unread), hint);
+    $("chat-toggle").append(badge);
+  }
   $("chat-toggle").setAttribute("aria-expanded", String(!$("chat").hidden));
 }
 
@@ -543,10 +563,22 @@ function addRequest({ id, name }) {
   };
   card.append(text, button("Decline", "decline", "secondary"), button("Let in", "approve", ""));
   $("requests").append(card);
+  updateTitle();
+}
+
+// Visible from another tab, where the host cannot see the request itself.
+function updateTitle() {
+  const first = $("requests").querySelector("p")?.textContent;
+  document.title = `${first ?? "Call"} | p2pcall`;
 }
 
 function removeRequest(id) {
-  [...$("requests").children].find((card) => card.dataset.id === id)?.remove();
+  const card = [...$("requests").children].find((c) => c.dataset.id === id);
+  if (!card) return;
+  const hadFocus = card.contains(document.activeElement);
+  card.remove();
+  if (hadFocus) ($("requests").querySelector("button") ?? $("mic")).focus();
+  updateTitle();
 }
 
 // --- Screen ---
@@ -595,6 +627,7 @@ function finish(title, text) {
   $("devices").close();
   $("join").hidden = $("call").hidden = true;
   document.body.classList.remove("in-call", "chat-open");
+  document.title = `${title} | p2pcall`;
   $("over-title").textContent = title;
   $("over-text").textContent = text;
   $("over").hidden = false;
@@ -628,6 +661,7 @@ $("share").hidden = !navigator.mediaDevices?.getDisplayMedia; // phones cannot s
 $("share").addEventListener("click", () => (mine.sharing ? stopSharing() : startSharing()));
 $("chat-toggle").addEventListener("click", toggleChat);
 $("chat-close").addEventListener("click", toggleChat);
+$("chat").addEventListener("keydown", (e) => { if (e.key === "Escape") toggleChat(); });
 $("chat-form").addEventListener("submit", (e) => {
   e.preventDefault();
   const text = $("chat-text").value.trim();
