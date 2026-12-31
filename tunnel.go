@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -29,18 +30,30 @@ func findTunnelURL(line string) string {
 	return ""
 }
 
+func installHint(goos string) string {
+	if goos == "darwin" {
+		return "Run: brew install cloudflared"
+	}
+	return "Run the HostCall install command again, or get it from https://github.com/cloudflare/cloudflared/releases/latest"
+}
+
 // startTunnel runs cloudflared and returns once the public link accepts traffic.
 // ponytail: if hostcall itself is killed with SIGKILL, cloudflared is left running.
 func startTunnel(ctx context.Context, target string) (*tunnel, error) {
 	path, err := exec.LookPath("cloudflared")
 	if err != nil {
-		return nil, errors.New("cloudflared is not installed. On macOS run: brew install cloudflared")
+		return nil, errors.New("cloudflared is not installed. " + installHint(runtime.GOOS))
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	// An empty config keeps a user's own ~/.cloudflared config from blocking quick tunnels.
 	cmd := exec.CommandContext(ctx, path, "tunnel", "--config", os.DevNull,
 		"--no-autoupdate", "--grace-period", "2s", "--url", target)
-	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
+	cmd.Cancel = func() error {
+		if runtime.GOOS == "windows" {
+			return cmd.Process.Kill() // Windows cannot send an interrupt to one process
+		}
+		return cmd.Process.Signal(os.Interrupt)
+	}
 	cmd.WaitDelay = 5 * time.Second // then kill
 	out, err := cmd.StderrPipe()
 	if err == nil {

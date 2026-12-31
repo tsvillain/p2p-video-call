@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the release archives and the Homebrew formula into dist/. It publishes nothing.
+# Builds the release archives, checksums, installers and Homebrew formula into dist/. It publishes nothing.
 # Usage: ./release.sh 1.0.0
 set -eu
 version=${1:?usage: ./release.sh VERSION}
@@ -10,15 +10,19 @@ go test ./...
 rm -rf dist
 mkdir dist
 
-for target in darwin_arm64 darwin_amd64 linux_arm64 linux_amd64; do
+for target in darwin_arm64 darwin_amd64 linux_arm64 linux_amd64 windows_arm64 windows_amd64; do
   dir=dist/$target
   mkdir "$dir"
+  exe=; [ "${target%_*}" = windows ] && exe=.exe
   CGO_ENABLED=0 GOOS=${target%_*} GOARCH=${target#*_} \
-    go build -trimpath -ldflags "-s -w -X main.version=$version" -o "$dir/hostcall" .
+    go build -trimpath -ldflags "-s -w -X main.version=$version" -o "$dir/hostcall$exe" .
   cp LICENSE THIRD_PARTY_LICENSES README.md "$dir/"
   tar -czf "dist/hostcall_$target.tar.gz" -C "$dir" .
   rm -r "$dir"
 done
+
+cp install.sh install.ps1 dist/
+(cd dist && shasum -a 256 *.tar.gz | sed "s/ \*/  /" > checksums.txt)
 
 sha() { shasum -a 256 "dist/hostcall_$1.tar.gz" | cut -d' ' -f1; }
 cat > dist/hostcall.rb <<EOF

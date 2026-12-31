@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"mime"
 	"net"
 	"net/http"
 	"os"
@@ -29,6 +30,15 @@ func (s *server) handler() http.Handler {
 	web, err := fs.Sub(webFiles, "web")
 	if err != nil {
 		panic(err) // embedded at build time, so this cannot fail at runtime
+	}
+	// The system's own list can be wrong, above all on Windows, and browsers refuse
+	// scripts and styles served as the wrong type.
+	for ext, typ := range map[string]string{
+		".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml",
+	} {
+		if err := mime.AddExtensionType(ext, typ); err != nil {
+			panic(err)
+		}
 	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /", http.FileServerFS(web))

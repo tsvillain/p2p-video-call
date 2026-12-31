@@ -1,11 +1,14 @@
 package main
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 // fakeCloudflared puts a shell script named cloudflared first on the PATH.
@@ -48,5 +51,36 @@ exit 1
 	_, err := startTunnel(t.Context(), "http://127.0.0.1:1")
 	if err == nil || !strings.Contains(err.Error(), "too many requests") {
 		t.Errorf("error hides the cause: %v", err)
+	}
+}
+
+// Opens a public link, so it runs only when asked to.
+func TestRealTunnel(t *testing.T) {
+	if os.Getenv("HOSTCALL_REAL_TUNNEL") == "" {
+		t.Skip("set HOSTCALL_REAL_TUNNEL=1 to run")
+	}
+	srv := httptest.NewServer(newServer("k", fakeTunnel(nil)).handler())
+	defer srv.Close()
+	tun, err := startTunnel(t.Context(), srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reached := false
+	for range 20 { // the new name can take a moment to reach DNS
+		if res, err := http.Get(tun.url); err == nil {
+			res.Body.Close()
+			if reached = res.StatusCode == http.StatusOK; reached {
+				break
+			}
+		}
+		time.Sleep(time.Second)
+	}
+	if !reached {
+		t.Error("the public link did not open")
+	}
+	start := time.Now()
+	tun.stop()
+	if took := time.Since(start); took > 4*time.Second {
+		t.Errorf("stopping took %v", took)
 	}
 }
