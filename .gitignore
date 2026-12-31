@@ -1,4 +1,5 @@
-/p2pcall
+/hostcall
+/dist/
 .DS_Store
 # Local planning notes
 /docs/

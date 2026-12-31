@@ -1,4 +1,4 @@
-// Command p2pcall hosts small peer-to-peer video calls from this machine.
+// Command hostcall hosts small peer-to-peer video calls from this machine.
 package main
 
 import (
@@ -19,6 +19,8 @@ import (
 	"syscall"
 	"time"
 )
+
+var version = "dev" // set by release.sh
 
 //go:embed web
 var webFiles embed.FS
@@ -73,7 +75,12 @@ func (s *server) handler() http.Handler {
 
 func main() {
 	port := flag.Int("port", 7420, "local port to listen on")
+	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
+	if *showVersion {
+		fmt.Println("hostcall", version)
+		return
+	}
 
 	// Loopback only: guests arrive through the tunnel, never directly.
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(*port))
@@ -92,7 +99,7 @@ func main() {
 			log.Fatal(err)
 		}
 	}()
-	fmt.Printf("p2pcall is running at %s\nPress Ctrl+C to stop.\n", local)
+	fmt.Printf("HostCall is running at %s\nPress Ctrl+C to stop.\n", local)
 	go func() {
 		// The fragment never leaves the browser, so the key stays out of requests and logs.
 		url := local + "/#" + hostKey

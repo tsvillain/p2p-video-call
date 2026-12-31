@@ -14,7 +14,7 @@ func TestHandler(t *testing.T) {
 		path, contains string
 		status         int
 	}{
-		{"/", "<title>p2pcall</title>", http.StatusOK},
+		{"/", "<title>HostCall</title>", http.StatusOK},
 		{"/style.css", "--primary", http.StatusOK},
 		{"/missing", "", http.StatusNotFound},
 		{"/m/unknown", "This meeting does not exist", http.StatusNotFound},

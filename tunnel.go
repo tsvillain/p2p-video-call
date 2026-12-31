@@ -30,7 +30,7 @@ func findTunnelURL(line string) string {
 }
 
 // startTunnel runs cloudflared and returns once the public link accepts traffic.
-// ponytail: if p2pcall itself is killed with SIGKILL, cloudflared is left running.
+// ponytail: if hostcall itself is killed with SIGKILL, cloudflared is left running.
 func startTunnel(ctx context.Context, target string) (*tunnel, error) {
 	path, err := exec.LookPath("cloudflared")
 	if err != nil {

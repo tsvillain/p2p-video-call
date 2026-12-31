@@ -31,7 +31,7 @@ body {
   border-radius: 16px;
 }
 
-.logo { display: block; width: 48px; height: 48px; margin-bottom: 16px; }
+.peek { margin-bottom: 16px; }
 
 h1 { margin: 0 0 8px; font-size: 28px; font-weight: 700; line-height: 1.2; }
 p { margin: 0 0 24px; color: var(--muted); }
@@ -258,7 +258,7 @@ figure { position: relative; margin: 0; }
 
 .avatar {
   position: absolute;
-  inset: 0;
+  inset: -1px; /* covers the edge of the video behind it */
   display: grid;
   place-items: center;
   border-radius: 16px;
@@ -309,3 +309,22 @@ dialog form { display: flex; gap: 8px; }
   #invite input { flex: 1; min-width: 0; }
   #invite label { width: 100%; }
 }
+
+/* Mascot engine styles, from agent-rig.js (MIT, Late Checkout). */
+.agent{position:relative;display:inline-block;vertical-align:bottom;user-select:none;-webkit-user-select:none}
+.agent .agent-body{position:absolute;will-change:transform}
+.agent .agent-body img{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.agent .agent-glow{position:absolute;inset:0;overflow:hidden;-webkit-mask-size:100% 100%;mask-size:100% 100%;mix-blend-mode:screen;opacity:0;pointer-events:none}
+.agent .agent-swirl{position:absolute;left:50%;top:58%;width:150%;height:150%;filter:blur(12px)}
+.agent .agent-eyes{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.agent .agent-shadow{position:absolute;left:50%;bottom:-3%;width:62%;height:9%;border-radius:50%;background:radial-gradient(closest-side,var(--agent-shadow,#3A4A78),transparent);opacity:.3;pointer-events:none}
+.agent-fx{position:absolute;pointer-events:none}
+.agent-badge{position:absolute;pointer-events:none;opacity:0;border-radius:50%;display:grid;place-items:center;background:rgba(255,255,255,.82);box-shadow:0 4px 14px rgba(30,50,70,.18),inset 0 0 0 1px rgba(255,255,255,.9);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);transform-origin:20% 80%}
+.agent-badge .bang{display:none;font-weight:800;color:var(--text);line-height:1;font-family:system-ui,-apple-system,sans-serif}
+.agent-badge .dots{display:none;gap:12%;width:70%;justify-content:center}
+.agent-badge .dots i{display:block;width:22%;aspect-ratio:1;border-radius:50%;background:var(--text);animation:agentDot 1s ease-in-out infinite}
+.agent-badge .dots i:nth-child(2){animation-delay:.15s}.agent-badge .dots i:nth-child(3){animation-delay:.3s}
+.agent-badge.alert .bang{display:block}.agent-badge.dots .dots{display:flex}
+.agent-badge.dots{border-radius:999px;width:auto}
+@keyframes agentDot{0%,60%,100%{transform:translateY(0);opacity:.45}30%{transform:translateY(-35%);opacity:1}}
+@media (prefers-reduced-motion: reduce){.agent-badge .dots i{animation:none}}

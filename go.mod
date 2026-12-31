@@ -1,4 +1,4 @@
-module p2pcall
+module hostcall
 
 go 1.27.1
 

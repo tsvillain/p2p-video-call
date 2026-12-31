@@ -1,4 +1,5 @@
 import { hostKey, hostAction } from "./host-key.js";
+import { showPeek } from "./peek.js";
 
 const $ = (id) => document.getElementById(id);
 const meetingID = location.pathname.split("/").pop();
@@ -156,7 +157,7 @@ async function handle(msg) {
       finish("This meeting is full", "Ask the host to let you know when someone leaves, then open the link again.");
       break;
     case "replaced":
-      finish("Open in another tab", "You joined this meeting from another tab. You can close this one.");
+      finish("Open in another tab", "You joined this meeting from another tab. You can close this one.", "sleeping");
       break;
     case "ended":
       sessionStorage.removeItem(joinedKey);
@@ -164,7 +165,7 @@ async function handle(msg) {
         hangUp();
         location.replace("/");
       } else {
-        finish("The meeting has ended", "The host ended this meeting, and its link no longer works.");
+        finish("The meeting has ended", "The host ended this meeting, and its link no longer works.", "sleeping");
       }
   }
 }
@@ -175,7 +176,7 @@ function enterCall({ id, role, url }) {
   $("join").hidden = true;
   $("call").hidden = false;
   document.body.classList.add("in-call");
-  selfTile = addTile("You");
+  selfTile = addTile("You", $("name").value.trim());
   selfTile.tile.classList.add("self");
   selfTile.video.srcObject = stream;
   showMine();
@@ -569,7 +570,7 @@ function addRequest({ id, name }) {
 // Visible from another tab, where the host cannot see the request itself.
 function updateTitle() {
   const first = $("requests").querySelector("p")?.textContent;
-  document.title = `${first ?? "Call"} | p2pcall`;
+  document.title = `${first ?? "Call"} | HostCall`;
 }
 
 function removeRequest(id) {
@@ -583,7 +584,7 @@ function removeRequest(id) {
 
 // --- Screen ---
 
-function addTile(name) {
+function addTile(name, fullName = name) {
   const tile = document.createElement("figure");
   const video = document.createElement("video");
   video.autoplay = true;
@@ -593,7 +594,7 @@ function addTile(name) {
   avatar.className = "avatar";
   avatar.hidden = true;
   avatar.setAttribute("aria-hidden", "true");
-  avatar.textContent = name.split(/\s+/).slice(0, 2).map((word) => [...word][0] ?? "").join("").toUpperCase();
+  avatar.textContent = fullName.split(/\s+/).slice(0, 2).map((word) => [...word][0] ?? "").join("").toUpperCase();
   const label = document.createElement("figcaption");
   label.textContent = name;
   const note = document.createElement("p");
@@ -622,15 +623,16 @@ function hangUp() {
   screen?.stop();
 }
 
-function finish(title, text) {
+function finish(title, text, mood = "blocked") {
   hangUp();
   $("devices").close();
   $("join").hidden = $("call").hidden = true;
   document.body.classList.remove("in-call", "chat-open");
-  document.title = `${title} | p2pcall`;
+  document.title = `${title} | HostCall`;
   $("over-title").textContent = title;
   $("over-text").textContent = text;
   $("over").hidden = false;
+  showPeek($("peek"), mood);
   $("over-title").focus();
 }
 
@@ -673,7 +675,7 @@ $("leave").addEventListener("click", () => {
   sessionStorage.removeItem(joinedKey);
   finish("You left the call", hostKey
     ? "The meeting ends in 30 seconds unless you refresh this page and rejoin."
-    : "To come back, open the link again. The host will need to let you in.");
+    : "To come back, open the link again. The host will need to let you in.", "idle");
 });
 $("end").addEventListener("click", () => $("confirm-end").showModal());
 $("confirm-end").addEventListener("close", async () => {
@@ -686,7 +688,7 @@ $("confirm-end").addEventListener("close", async () => {
     if (!res.ok) throw new Error();
   } catch {
     if (over) return;
-    $("call-status").textContent = "Could not end the meeting. Try again, or stop p2pcall with Ctrl+C.";
+    $("call-status").textContent = "Could not end the meeting. Try again, or stop HostCall with Ctrl+C.";
     $("end").disabled = false;
   }
 });
