@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HostCall: host video calls on your own computer</title>
+  <meta name="description" content="Start a private video call for up to 4 people from your own computer. Guests join in a browser with no account. Free for Mac, Linux and Windows.">
+  <link rel="canonical" href="https://hostcall.tsvillain.com/">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://hostcall.tsvillain.com/">
+  <meta property="og:title" content="Host video calls on your own computer">
+  <meta property="og:description" content="A private link for up to 4 people. No accounts, no media server.">
+  <meta property="og:image" content="https://hostcall.tsvillain.com/img/share.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="HostCall: host video calls on your own computer">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="/favicon.svg">
+  <link rel="preload" href="/fonts/manrope.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/script.js"></script>
+</head>
+<body>
+  <a class="skip title-4" href="#main">Skip to content</a>
+  <header>
+    <nav class="nav" aria-label="Main">
+      <a class="brand title-3" href="/"><img src="/favicon.svg" width="24" height="24" alt="">HostCall</a>
+      <div class="menu" id="menu">
+        <ul>
+          <li><a class="title-4" href="/#how">How it works</a></li>
+          <li><a class="title-4" href="/#privacy">Privacy</a></li>
+          <li><a class="title-4" href="/#questions">Questions</a></li>
+        </ul>
+        <a class="button small" href="/#install">Install HostCall</a>
+      </div>
+      <button type="button" class="toggle" aria-expanded="false" aria-controls="menu" aria-label="Open menu"></button>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="install">
+      <div class="wrap">
+        <h1 class="heading-1">Host video calls<br>on your own computer</h1>
+        <p class="lead title-2 quiet">Get a private link for up to 4 people. Guests open it in a browser, with no account and nothing to install.</p>
+        <div class="install">
+          <fieldset>
+            <legend class="visually-hidden">Your computer</legend>
+            <label class="title-4"><input type="radio" name="os1" value="mac" checked>Mac</label>
+            <label class="title-4"><input type="radio" name="os1" value="linux">Linux</label>
+            <label class="title-4"><input type="radio" name="os1" value="windows">Windows</label>
+          </fieldset>
+          <div class="row">
+            <code><span class="cmd mac">brew install tsvillain/tap/hostcall</span><span class="cmd linux">curl -fsSL https://hostcall.tsvillain.com/install.sh | sh</span><span class="cmd windows">irm https://hostcall.tsvillain.com/install.ps1 | iex</span></code>
+            <button type="button" class="button copy" hidden>
+              <svg class="idle" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M216,32H88a8,8,0,0,0-8,8V80H40a8,8,0,0,0-8,8V216a8,8,0,0,0,8,8H168a8,8,0,0,0,8-8V176h40a8,8,0,0,0,8-8V40A8,8,0,0,0,216,32ZM160,208H48V96H160Zm48-48H176V88a8,8,0,0,0-8-8H96V48H208Z"/></svg>
+              <svg class="done" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z"/></svg>
+              <span aria-live="polite">Copy install command</span>
+            </button>
+          </div>
+        </div>
+        <p class="note caption-2">Then run <code>hostcall</code>. Free and open source under the MIT license.</p>
+        <figure>
+          <picture>
+            <source media="(max-width: 720px)" srcset="/img/phone.webp" width="780" height="1560">
+            <img src="/img/call.webp" width="2560" height="1600" fetchpriority="high" alt="A HostCall meeting with four people whose cameras are off, showing the invite link, call controls and an open chat.">
+          </picture>
+        </figure>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap split reveal">
+        <div>
+          <h2 class="heading-2">A quick call should not need a company in the middle</h2>
+          <p class="lead title-2 quiet">Most video calls ask for an account, then send your video through someone else’s servers.</p>
+          <p class="title-2 quiet">With HostCall, your computer runs the meeting. Video, sound, screens and chat travel straight from browser to browser.</p>
+        </div>
+        <svg class="diagram" viewBox="0 0 360 250" role="img" aria-label="Diagram. Video, sound and chat go directly between your computer and your guests. The Cloudflare link carries only the page and the connection setup.">
+          <path d="M100 160 L150 62 M260 160 L210 62" fill="none" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="4 5"/>
+          <path d="M136 192 H224" stroke="var(--primary)" stroke-width="5"/>
+          <path d="M140 183 L128 192 L140 201 Z M220 183 L232 192 L220 201 Z" fill="var(--primary)"/>
+          <rect x="105" y="14" width="150" height="48" rx="12" fill="var(--surface)" stroke="var(--border)"/>
+          <text x="180" y="35">Cloudflare link</text><text x="180" y="51" class="sub">page and setup only</text>
+          <rect x="4" y="160" width="124" height="64" rx="12" fill="var(--primary)"/>
+          <text x="66" y="197" class="on">Your computer</text>
+          <rect x="232" y="160" width="124" height="64" rx="12" fill="var(--accent)"/>
+          <text x="294" y="197">Your guests</text>
+          <text x="180" y="176">Direct</text><text x="180" y="218" class="sub">video, sound,</text><text x="180" y="232" class="sub">screen, chat</text>
+        </svg>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap reveal">
+        <h2 class="heading-2">You decide who is in the room</h2>
+        <ul class="benefits">
+          <li class="wide">
+            <h3 class="heading-5">Let each guest in yourself</h3>
+            <p class="quiet">The link alone opens nothing. Everyone waits until you say yes, even if the link gets passed around.</p>
+            <div class="shot"><img src="/img/request.webp" width="1120" height="124" loading="lazy" alt="A request reading Priya Nair wants to join, with Decline and Let in buttons."></div>
+          </li>
+          <li class="side">
+            <h3 class="heading-5">End it for good</h3>
+            <p class="quiet">End the meeting and everyone is disconnected. The old link never works again.</p>
+            <div class="shot"><img src="/img/ended.webp" width="880" height="551" loading="lazy" alt="A page saying the meeting has ended and its link no longer works."></div>
+          </li>
+          <li>
+            <h3 class="heading-5">Leave no record</h3>
+            <p class="quiet">Nothing is recorded and no chat is saved. HostCall has no database to keep it in.</p>
+          </li>
+          <li>
+            <h3 class="heading-5">Show your screen</h3>
+            <p class="quiet">Share a window or the whole screen from a computer, and chat beside it.</p>
+          </li>
+          <li>
+            <h3 class="heading-5">Survive bad Wi&#8209;Fi</h3>
+            <p class="quiet">A guest who drops for less than 45 seconds comes back without asking you again.</p>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="tagline">
+      <div class="wrap">
+        <p class="heading-1">Your call, on your computer, with only the people you let in. When you hang up, the link is gone.</p>
+      </div>
+    </section>
+
+    <section id="how">
+      <div class="wrap reveal">
+        <h2 class="heading-2">From command to call in three steps</h2>
+        <ol class="steps">
+          <li><h3 class="heading-5">Run hostcall</h3><p>Your browser opens on the start page. Click Create meeting.</p></li>
+          <li><h3 class="heading-5">Send the link</h3><p>Copy it into any message. A new meeting always gets a new link.</p></li>
+          <li><h3 class="heading-5">Let people in</h3><p>Each guest types a name and waits. Click Let in and you are talking.</p></li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="privacy">
+      <div class="wrap reveal">
+        <h2 class="heading-2">What is private, and what is not</h2>
+        <p class="lead title-2 quiet">You can check every line in the <a href="https://github.com/tsvillain/p2p-video-call">source code</a>.</p>
+        <div class="ledger">
+          <div>
+            <h3 class="heading-5">What holds</h3>
+            <ul>
+              <li>Video, sound, screens and chat go directly between participants, encrypted by WebRTC.</li>
+              <li>No accounts, no analytics and no database.</li>
+              <li>The call page loads nothing from other companies.</li>
+            </ul>
+          </div>
+          <div>
+            <h3 class="heading-5">What to know</h3>
+            <ul>
+              <li>People in a call can see each other’s IP addresses. Direct connections need them.</li>
+              <li>Cloudflare carries the page and the connection setup, and could read both.</li>
+              <li>Nothing independently checks who is on the other end, so we do not claim verified end to end encryption.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="questions">
+      <div class="wrap faq reveal">
+        <h2 class="heading-2">Before you install</h2>
+        <div>
+          <details>
+            <summary class="title-2">What do my guests need?<svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z"/></svg></summary>
+            <p>A phone or computer with a camera and a browser. They open your link, type a name and wait for you to let them in. There is no app and no account.</p>
+          </details>
+          <details>
+            <summary class="title-2">Which computers can host?<svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z"/></svg></summary>
+            <p>Mac, Linux and Windows 10 or later. The install command also fetches cloudflared, the free Cloudflare program that makes your link.</p>
+          </details>
+          <details>
+            <summary class="title-2">Which browsers work?<svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z"/></svg></summary>
+            <p>HostCall is tested in Chrome. Safari and Firefox have the features it needs, but they have not been fully tested yet.</p>
+          </details>
+          <details>
+            <summary class="title-2">Why only 4 people?<svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z"/></svg></summary>
+            <p>Everyone sends video straight to everyone else, about 1 Mbps for each person. Larger calls would need a media server in the middle, which is what HostCall avoids.</p>
+          </details>
+          <details>
+            <summary class="title-2">Can Cloudflare see my call?<svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z"/></svg></summary>
+            <p>Your video, sound, screen and chat do not pass through the Cloudflare link. Cloudflare does carry the web page and the connection setup, and could read those.</p>
+          </details>
+          <details>
+            <summary class="title-2">What if a call will not connect?<svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z"/></svg></summary>
+            <p>Some work and school networks block direct connections. HostCall tells you when that happens. Trying another network, such as a phone hotspot, often helps.</p>
+          </details>
+          <details>
+            <summary class="title-2">What happens if I close the page?<svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z"/></svg></summary>
+            <p>The meeting waits 30 seconds for you to come back, then ends for everyone. Your computer needs to stay awake during the call.</p>
+          </details>
+          <details>
+            <summary class="title-2">What does it cost?<svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z"/></svg></summary>
+            <p>Nothing. There is no account or trial, so there is nothing to cancel.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <section class="close">
+      <div class="wrap reveal">
+        <h2 class="heading-2">Start your first call</h2>
+        <div class="install">
+          <fieldset>
+            <legend class="visually-hidden">Your computer</legend>
+            <label class="title-4"><input type="radio" name="os2" value="mac" checked>Mac</label>
+            <label class="title-4"><input type="radio" name="os2" value="linux">Linux</label>
+            <label class="title-4"><input type="radio" name="os2" value="windows">Windows</label>
+          </fieldset>
+          <div class="row">
+            <code><span class="cmd mac">brew install tsvillain/tap/hostcall</span><span class="cmd linux">curl -fsSL https://hostcall.tsvillain.com/install.sh | sh</span><span class="cmd windows">irm https://hostcall.tsvillain.com/install.ps1 | iex</span></code>
+            <button type="button" class="button copy" hidden>
+              <svg class="idle" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M216,32H88a8,8,0,0,0-8,8V80H40a8,8,0,0,0-8,8V216a8,8,0,0,0,8,8H168a8,8,0,0,0,8-8V176h40a8,8,0,0,0,8-8V40A8,8,0,0,0,216,32ZM160,208H48V96H160Zm48-48H176V88a8,8,0,0,0-8-8H96V48H208Z"/></svg>
+              <svg class="done" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z"/></svg>
+              <span aria-live="polite">Copy install command</span>
+            </button>
+          </div>
+        </div>
+        <p class="note caption-2">The Linux and Windows commands need no administrator rights.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap caption-2">
+      <p class="quiet">HostCall by Tekeshwar Singh</p>
+      <ul>
+        <li><a href="https://github.com/tsvillain/p2p-video-call">Source code</a></li>
+        <li><a href="/privacy">Website privacy</a></li>
+        <li><a href="/license.txt">License and terms</a></li>
+      </ul>
+    </div>
+  </footer>
+</body>
+</html>
