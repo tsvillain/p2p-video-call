@@ -65,17 +65,25 @@ func TestRealTunnel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reached := false
-	for range 20 { // the new name can take a moment to reach DNS
-		if res, err := http.Get(tun.url); err == nil {
+	began, last := time.Now(), ""
+	for time.Since(began) < time.Minute { // the new name can take a moment to reach DNS
+		got := ""
+		if res, err := http.Get(tun.url); err != nil {
+			got = err.Error()
+		} else {
 			res.Body.Close()
-			if reached = res.StatusCode == http.StatusOK; reached {
-				break
-			}
+			got = res.Status
+		}
+		if got != last {
+			t.Logf("after %v: %s", time.Since(began).Round(time.Millisecond), got)
+			last = got
+		}
+		if got == "200 OK" {
+			break
 		}
 		time.Sleep(time.Second)
 	}
-	if !reached {
+	if last != "200 OK" {
 		t.Error("the public link did not open")
 	}
 	start := time.Now()

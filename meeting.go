@@ -287,7 +287,7 @@ func (s *server) redeem(m *meeting, p *participant, ticket string) bool {
 	delete(m.tickets, ticket)
 	if m.people[old.ID] == old { // the server has not noticed the lost connection yet
 		s.dropLocked(m, old)
-	} else if time.Since(old.leftAt) > s.guestReturns {
+	} else if time.Since(old.leftAt) >= s.guestReturns {
 		return false
 	}
 	p.Name = old.Name // the name the host approved
