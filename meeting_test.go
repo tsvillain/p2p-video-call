@@ -40,6 +40,19 @@ func dial(t *testing.T, base, id, name, key string) client {
 	return c
 }
 
+// redial joins the way a browser does after losing its connection.
+func redial(t *testing.T, base, id, name, ticket string) client {
+	t.Helper()
+	conn, _, err := websocket.Dial(t.Context(), base+"/ws/"+id, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.CloseNow() })
+	c := client{t, conn}
+	c.write(message{Type: "join", Name: name, Ticket: ticket})
+	return c
+}
+
 func (c client) write(m message) {
 	c.t.Helper()
 	if err := wsjson.Write(c.t.Context(), c.conn, m); err != nil {
@@ -270,6 +283,83 @@ func TestHostAwayEndsMeeting(t *testing.T) {
 	guest.expect("peer-left")
 	guest.expect("ended")
 	waitClosed(t, stopped, "stopping the tunnel")
+}
+
+func TestGuestReconnects(t *testing.T) {
+	t.Parallel()
+	_, m, base, _ := setup(t)
+	host := dial(t, base, m.id, "Host", "test-key")
+	if w := host.expect("welcome"); w.Ticket != "" {
+		t.Error("the host has a key and needs no ticket")
+	}
+	guest, first := admit(t, host, base, m.id, "Guest")
+
+	guest.conn.CloseNow()
+	host.expect("peer-left")
+	back := redial(t, base, m.id, "Someone else", first.Ticket)
+	second := back.expect("welcome")
+	if len(second.Peers) != 1 || second.Ticket == "" || second.Ticket == first.Ticket {
+		t.Errorf("welcome after reconnecting: %+v", second)
+	}
+	if j := host.expect("peer-joined"); j.Name != "Guest" || j.ID != second.ID || j.Ticket != "" {
+		t.Errorf("host sees %+v, want the approved name and no ticket", j)
+	}
+
+	// The browser can notice a lost connection before the server does.
+	again := redial(t, base, m.id, "Guest", second.Ticket)
+	again.expect("welcome")
+	if left := host.expect("peer-left"); left.ID != second.ID {
+		t.Errorf("wrong peer left: %+v", left)
+	}
+	host.expect("peer-joined")
+	back.conn.CloseNow() // the old connection's own cleanup must not announce it again
+	time.Sleep(200 * time.Millisecond)
+
+	// Used, invented and empty tickets all need approval.
+	for _, ticket := range []string{first.Ticket, second.Ticket, "invented", ""} {
+		redial(t, base, m.id, "Stranger", ticket).expect("waiting")
+		host.expect("request")
+	}
+}
+
+func TestLateReconnectNeedsApproval(t *testing.T) {
+	t.Parallel()
+	s, m, base, _ := setup(t)
+	s.guestReturns = 0
+	host := dial(t, base, m.id, "Host", "test-key")
+	host.expect("welcome")
+	guest, w := admit(t, host, base, m.id, "Guest")
+	guest.conn.CloseNow()
+	host.expect("peer-left")
+	redial(t, base, m.id, "Guest", w.Ticket).expect("waiting")
+}
+
+func TestReconnectRespectsSeats(t *testing.T) {
+	t.Parallel()
+	_, m, base, _ := setup(t)
+	host := dial(t, base, m.id, "Host", "test-key")
+	host.expect("welcome")
+	admit(t, host, base, m.id, "A")
+	admit(t, host, base, m.id, "B")
+	c, cw := admit(t, host, base, m.id, "C")
+
+	// C returns to the last seat, so whoever asked meanwhile is turned away.
+	c.conn.CloseNow()
+	host.expect("peer-left")
+	d := dial(t, base, m.id, "D", "")
+	d.expect("waiting")
+	host.expect("request")
+	c = redial(t, base, m.id, "C", cw.Ticket)
+	cw = c.expect("welcome")
+	d.expect("full")
+	host.expect("peer-joined")
+	host.expect("request-gone")
+
+	// The host gave C's seat away: a ticket is not a fifth seat.
+	c.conn.CloseNow()
+	host.expect("peer-left")
+	admit(t, host, base, m.id, "E")
+	redial(t, base, m.id, "C", cw.Ticket).expect("full")
 }
 
 func TestHostReopensMeeting(t *testing.T) {

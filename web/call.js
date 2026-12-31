@@ -10,6 +10,7 @@ const videoSize = { width: { ideal: 1280 }, height: { ideal: 720 } };
 const cameraBitrate = 1_000_000; // each person uploads their video up to 3 times
 const screenBitrate = 2_000_000; // small text needs more
 const maxChatLength = 2000;
+const reconnectFor = 45_000; // shorter than the minute the server allows
 
 const peers = new Map(); // id -> { name, pc, tile, state, chat, sharing }
 // Kept for this tab, so a refresh never turns a muted microphone or camera back on.
@@ -22,6 +23,8 @@ const mine = {
 const chosen = Object.fromEntries(["videoinput", "audioinput", "audiooutput"]
   .map((kind) => [kind, sessionStorage.getItem(kind) ?? ""]));
 let stream, screen, socket, myID, selfTile, unread = 0, over = false, left = false;
+// The ticket lets this page back in without asking the host. It is never stored, so a refresh asks again.
+let ticket = "", lostAt = 0;
 
 // The icon always comes with a text label, so state never depends on the picture or color.
 function setButton(id, icon, label, off = false) {
@@ -89,9 +92,13 @@ function join() {
   $("name").disabled = true;
   say("join-status", "Joining…");
   sessionStorage.setItem("name", name);
+  connect();
+}
 
+function connect() {
+  const name = $("name").value.trim();
   socket = new WebSocket(`${location.origin.replace(/^http/, "ws")}/ws/${meetingID}`);
-  socket.onopen = () => send({ type: "join", name, key: hostKey });
+  socket.onopen = () => send({ type: "join", name, key: hostKey, ticket });
   // One message at a time: a candidate must not overtake its offer.
   let queue = Promise.resolve();
   socket.onmessage = ({ data }) => {
@@ -112,7 +119,34 @@ function connectionLost() {
     sessionStorage.removeItem(joinedKey);
     finish("Could not join", "The meeting may have ended. Ask the host for a new link.", "blocked", "Try again");
   } else {
+    reconnect();
+  }
+}
+
+// Current connections stay up meanwhile: video may still work without the server.
+async function reconnect() {
+  lostAt ||= Date.now();
+  if (Date.now() - lostAt > reconnectFor) {
     say("call-status", "Lost contact with the host's computer. Refresh the page to rejoin.", true);
+    return;
+  }
+  say("call-status", "Lost contact with the host's computer. Reconnecting…", true);
+  await new Promise((done) => setTimeout(done, 1000));
+  // A failed WebSocket does not say why, so ask first whether the meeting still exists.
+  const page = await fetch(location.pathname, { method: "HEAD", signal: AbortSignal.timeout(5000) }).catch(() => null);
+  if (over) return;
+  if (page?.status === 404) meetingEnded();
+  else if (page?.ok) connect();
+  else reconnect();
+}
+
+function meetingEnded() {
+  sessionStorage.removeItem(joinedKey);
+  if (hostKey) {
+    hangUp();
+    location.replace("/");
+  } else {
+    finish("The meeting has ended", "The host ended this meeting, and its link no longer works.", "sleeping");
   }
 }
 
@@ -121,10 +155,15 @@ function connectionLost() {
 async function handle(msg) {
   switch (msg.type) {
     case "waiting":
+      lostAt = 0;
       say("join-status", "Waiting for the host to let you in.");
+      say("call-status", "Waiting for the host to let you back in."); // seen only after a long drop
       break;
     case "welcome":
-      enterCall(msg);
+      lostAt = 0;
+      ticket = msg.ticket ?? "";
+      if (selfTile) reenterCall(msg);
+      else enterCall(msg);
       for (const p of msg.waiting ?? []) addRequest(p);
       for (const p of msg.peers ?? []) await offerTo(p); // the newcomer always calls
       break;
@@ -169,13 +208,7 @@ async function handle(msg) {
       finish("Open in another tab", "You joined this meeting from another tab. You can close this one.", "sleeping");
       break;
     case "ended":
-      sessionStorage.removeItem(joinedKey);
-      if (hostKey) {
-        hangUp();
-        location.replace("/");
-      } else {
-        finish("The meeting has ended", "The host ended this meeting, and its link no longer works.", "sleeping");
-      }
+      meetingEnded();
   }
 }
 
@@ -196,6 +229,14 @@ function enterCall({ id, role, url }) {
   }
   updateStatus();
   $("call-title").focus(); // the join form is gone, so give the keyboard a new starting point
+}
+
+// The others already dropped this page's old connections, so all of them start afresh.
+function reenterCall({ id }) {
+  myID = id;
+  for (const old of [...peers.keys()]) removePeer(old);
+  updateStatus();
+  $("announce").textContent = "Reconnected.";
 }
 
 // --- Direct connections ---
@@ -222,7 +263,19 @@ function addPeer({ id, name }) {
     if (candidate) send({ type: "signal", to: id, data: { candidate } });
   };
   pc.onconnectionstatechange = () => {
-    if (pc.connectionState === "connected") limitVideo(pc);
+    if (pc.connectionState === "connected") {
+      peer.worked = true;
+      limitVideo(pc);
+    }
+    // The route broke, for example after a network change. One side looks for a new one.
+    if (pc.connectionState === "failed" && peer.worked) {
+      tile.note.textContent = "Connection lost. Reconnecting…";
+      if (peer.offered) {
+        pc.restartIce();
+        sendOffer(id, pc).catch((err) => console.warn("could not reconnect", err));
+      }
+      return;
+    }
     tile.note.textContent = {
       connected: "",
       disconnected: "Connection is unstable…",
@@ -232,7 +285,7 @@ function addPeer({ id, name }) {
   // State and chat travel directly, so they skip the server and survive a lost tunnel.
   const state = pc.createDataChannel("state", { negotiated: true, id: 0 });
   const chat = pc.createDataChannel("chat", { negotiated: true, id: 1 });
-  const peer = { name, pc, tile: tile.tile, state, chat, sharing: false };
+  const peer = { name, pc, tile: tile.tile, state, chat, sharing: false, offered: false, worked: false };
   state.onopen = () => state.send(JSON.stringify(mine));
   state.onmessage = ({ data }) => {
     let got;
@@ -268,10 +321,15 @@ async function sendVideo() {
 
 async function offerTo(peer) {
   const pc = addPeer(peer);
+  peers.get(peer.id).offered = true;
   // Both kinds are always set up, so a camera turned on later needs no new offer.
   for (const kind of ["audio", "video"]) pc.addTransceiver(outgoing(kind) ?? kind);
+  await sendOffer(peer.id, pc);
+}
+
+async function sendOffer(id, pc) {
   await pc.setLocalDescription();
-  send({ type: "signal", to: peer.id, data: { description: pc.localDescription } });
+  send({ type: "signal", to: id, data: { description: pc.localDescription } });
 }
 
 async function onSignal(from, { description, candidate }) {

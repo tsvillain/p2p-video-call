@@ -3,18 +3,13 @@ package main
 import (
 	"context"
 	"crypto/rand"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"log"
-	"net/http"
-	"strings"
 	"sync"
 	"time"
-	"unicode"
 
 	"github.com/coder/websocket"
-	"github.com/coder/websocket/wsjson"
 )
 
 const (
@@ -31,6 +26,7 @@ type message struct {
 	ID      string          `json:"id,omitempty"`
 	Name    string          `json:"name,omitempty"`
 	Key     string          `json:"key,omitempty"`
+	Ticket  string          `json:"ticket,omitempty"`
 	Role    string          `json:"role,omitempty"`
 	URL     string          `json:"url,omitempty"`
 	To      string          `json:"to,omitempty"`
@@ -52,13 +48,15 @@ type participant struct {
 	conn   *websocket.Conn
 	send   chan message  // closed, under server.mu, when the participant is removed
 	done   chan struct{} // closed when every queued message is written and conn is closed
+	leftAt time.Time     // when the connection was lost; guarded by server.mu
 }
 
 type meeting struct {
 	id        string
 	tunnel    *tunnel
 	people    map[string]*participant
-	hostTimer *time.Timer // ends the meeting while the host is away
+	tickets   map[string]*participant // approved guests, by the secret that lets each back in once
+	hostTimer *time.Timer             // ends the meeting while the host is away
 }
 
 func (m *meeting) host() *participant {
@@ -82,10 +80,11 @@ func (m *meeting) joinedGuests() int {
 
 // server holds the one active meeting. Its fields can be replaced in tests.
 type server struct {
-	hostKey     string
-	openTunnel  func(context.Context) (*tunnel, error)
-	hostArrives time.Duration // time for the host to join a new meeting
-	hostReturns time.Duration // time for the host to come back, e.g. after a refresh
+	hostKey      string
+	openTunnel   func(context.Context) (*tunnel, error)
+	hostArrives  time.Duration // time for the host to join a new meeting
+	hostReturns  time.Duration // time for the host to come back, e.g. after a refresh
+	guestReturns time.Duration // time for an approved guest to reconnect without asking again
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -100,7 +99,7 @@ func newServer(hostKey string, openTunnel func(context.Context) (*tunnel, error)
 	ctx, cancel := context.WithCancel(context.Background())
 	return &server{
 		hostKey: hostKey, openTunnel: openTunnel,
-		hostArrives: 5 * time.Minute, hostReturns: 30 * time.Second,
+		hostArrives: 5 * time.Minute, hostReturns: 30 * time.Second, guestReturns: time.Minute,
 		ctx: ctx, cancel: cancel,
 	}
 }
@@ -135,7 +134,7 @@ func (s *server) create() (*meeting, error) {
 		t.stop()
 		return nil, errBusy
 	}
-	m := &meeting{id: rand.Text(), tunnel: t, people: map[string]*participant{}}
+	m := &meeting{id: rand.Text(), tunnel: t, people: map[string]*participant{}, tickets: map[string]*participant{}}
 	m.hostTimer = time.AfterFunc(s.hostArrives, func() { s.endIfHostAway(m) })
 	s.meeting = m
 	go func() {
@@ -213,7 +212,8 @@ func (s *server) shutdown() {
 	}
 }
 
-// post queues a message. Someone too slow to keep up is removed. Needs server.mu.
+// post queues a message. Someone too slow to keep up is disconnected, and their read
+// loop then calls leave. Needs server.mu.
 func (m *meeting) post(p *participant, msg message) {
 	if m.people[p.ID] != p {
 		return
@@ -221,7 +221,7 @@ func (m *meeting) post(p *participant, msg message) {
 	select {
 	case p.send <- msg:
 	default:
-		m.remove(p)
+		go p.conn.CloseNow()
 	}
 }
 
@@ -233,9 +233,9 @@ func (m *meeting) remove(p *participant) {
 	}
 }
 
-// join admits the host at once and puts guests in the waiting list. It returns
-// why someone cannot join, if so.
-func (s *server) join(m *meeting, p *participant) string {
+// join admits the host and guests who just lost their connection at once, and puts
+// other guests in the waiting list. It returns why someone cannot join, if so.
+func (s *server) join(m *meeting, p *participant, ticket string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.meeting != m {
@@ -251,8 +251,14 @@ func (s *server) join(m *meeting, p *participant) string {
 		m.admit(p)
 		return ""
 	}
+	returning := s.redeem(m, p, ticket)
 	if m.joinedGuests() >= maxPeople-1 { // one seat always stays free for the host
 		return "full"
+	}
+	if returning {
+		m.people[p.ID] = p
+		s.seat(m, p)
+		return ""
 	}
 	waiting := 0
 	for _, other := range m.people {
@@ -271,6 +277,23 @@ func (s *server) join(m *meeting, p *participant) string {
 	return ""
 }
 
+// redeem reports whether ticket belongs to a guest the host already let in and who
+// lost their connection moments ago. Each ticket works once. Needs server.mu.
+func (s *server) redeem(m *meeting, p *participant, ticket string) bool {
+	old := m.tickets[ticket]
+	if old == nil {
+		return false
+	}
+	delete(m.tickets, ticket)
+	if m.people[old.ID] == old { // the server has not noticed the lost connection yet
+		s.dropLocked(m, old)
+	} else if time.Since(old.leftAt) > s.guestReturns {
+		return false
+	}
+	p.Name = old.Name // the name the host approved
+	return true
+}
+
 // admit moves someone into the call and introduces everyone. Needs server.mu.
 func (m *meeting) admit(p *participant) {
 	welcome := message{Type: "welcome", ID: p.ID, Role: "guest"}
@@ -286,6 +309,9 @@ func (m *meeting) admit(p *participant) {
 	}
 	if p.host {
 		welcome.Role, welcome.URL = "host", m.tunnel.url+"/m/"+m.id
+	} else {
+		welcome.Ticket = rand.Text()
+		m.tickets[welcome.Ticket] = p
 	}
 	p.joined = true
 	m.post(p, welcome)
@@ -313,11 +339,17 @@ func (s *server) decide(m *meeting, by *participant, id string, approve bool) {
 		s.turnAway(m, p, "declined")
 		return
 	}
+	s.seat(m, p)
+}
+
+// seat admits a guest and, if that was the last seat, turns away those still waiting.
+// Needs server.mu.
+func (s *server) seat(m *meeting, p *participant) {
 	m.admit(p)
 	if m.joinedGuests() < maxPeople-1 {
 		return
 	}
-	for _, other := range m.people { // that was the last seat
+	for _, other := range m.people {
 		if !other.joined {
 			s.turnAway(m, other, "full")
 		}
@@ -332,6 +364,9 @@ func (s *server) turnAway(m *meeting, p *participant, reason string) {
 // dropLocked removes someone and tells those who knew about them: everyone in the
 // call for a participant, only the host for a waiting guest. Needs server.mu.
 func (s *server) dropLocked(m *meeting, p *participant) {
+	if m.people[p.ID] != p {
+		return // already dropped, and everyone was told
+	}
 	m.remove(p)
 	for _, other := range m.people {
 		switch {
@@ -349,6 +384,7 @@ func (s *server) leave(m *meeting, p *participant) {
 	if s.meeting != m {
 		return
 	}
+	p.leftAt = time.Now()
 	s.dropLocked(m, p)
 	if p.host && m.host() == nil {
 		m.hostTimer.Reset(s.hostReturns)
@@ -364,113 +400,5 @@ func (s *server) relay(m *meeting, from *participant, msg message) {
 	}
 	if to := m.people[msg.To]; to != nil && to != from && to.joined {
 		m.post(to, message{Type: "signal", From: from.ID, Data: msg.Data})
-	}
-}
-
-func cleanName(name string) string {
-	name = strings.TrimSpace(strings.Map(func(r rune) rune {
-		if !unicode.IsPrint(r) {
-			return -1
-		}
-		return r
-	}, name))
-	if r := []rune(name); len(r) > maxNameLength {
-		name = strings.TrimSpace(string(r[:maxNameLength]))
-	}
-	return name
-}
-
-func (s *server) serveWS(w http.ResponseWriter, r *http.Request) {
-	m := s.find(r.PathValue("id"))
-	if m == nil {
-		http.NotFound(w, r)
-		return
-	}
-	conn, err := websocket.Accept(w, r, nil) // rejects other origins
-	if err != nil {
-		return
-	}
-	defer conn.CloseNow()
-	conn.SetReadLimit(maxMessageBytes)
-	ctx := r.Context()
-
-	var hello message
-	joinCtx, cancel := context.WithTimeout(ctx, joinTimeout)
-	err = wsjson.Read(joinCtx, conn, &hello)
-	cancel()
-	if err != nil || hello.Type != "join" {
-		return
-	}
-	refuse := func(reason string) {
-		c, cancel := context.WithTimeout(ctx, joinTimeout)
-		defer cancel()
-		if wsjson.Write(c, conn, message{Type: reason}) == nil {
-			conn.Close(websocket.StatusNormalClosure, "")
-		}
-	}
-	p := &participant{
-		peer: peer{ID: rand.Text(), Name: cleanName(hello.Name)},
-		host: subtle.ConstantTimeCompare([]byte(hello.Key), []byte(s.hostKey)) == 1,
-		conn: conn,
-		send: make(chan message, 64),
-		done: make(chan struct{}),
-	}
-	if p.Name == "" {
-		refuse("name-required")
-		return
-	}
-	if reason := s.join(m, p); reason != "" {
-		refuse(reason)
-		return
-	}
-	go p.write(ctx)
-	go p.keepAlive(ctx)
-
-	for {
-		var msg message
-		if err := wsjson.Read(ctx, conn, &msg); err != nil {
-			break
-		}
-		switch msg.Type {
-		case "signal":
-			s.relay(m, p, msg)
-		case "approve", "decline":
-			s.decide(m, p, msg.ID, msg.Type == "approve")
-		}
-	}
-	s.leave(m, p)
-	<-p.done
-}
-
-func (p *participant) write(ctx context.Context) {
-	defer close(p.done)
-	for msg := range p.send {
-		c, cancel := context.WithTimeout(ctx, 10*time.Second)
-		err := wsjson.Write(c, p.conn, msg)
-		cancel()
-		if err != nil {
-			p.conn.CloseNow() // the read loop notices and calls leave
-			return
-		}
-	}
-	p.conn.Close(websocket.StatusNormalClosure, "")
-}
-
-func (p *participant) keepAlive(ctx context.Context) {
-	tick := time.NewTicker(pingEvery)
-	defer tick.Stop()
-	for {
-		select {
-		case <-p.done:
-			return
-		case <-tick.C:
-			c, cancel := context.WithTimeout(ctx, joinTimeout)
-			err := p.conn.Ping(c)
-			cancel()
-			if err != nil {
-				p.conn.CloseNow()
-				return
-			}
-		}
 	}
 }
