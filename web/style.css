@@ -49,7 +49,7 @@ label { display: block; font-size: 14px; font-weight: 500; }
   clip-path: inset(50%);
 }
 
-input {
+input, select {
   width: 100%;
   min-height: 44px;
   margin: 4px 0 16px;
@@ -59,6 +59,14 @@ input {
   background: var(--surface);
   color: var(--text);
   font: inherit;
+}
+
+/* The browser's own arrow ignores padding and sits against the border. */
+select {
+  appearance: none;
+  padding-right: 44px;
+  background: var(--surface) url("/chevron.svg") no-repeat right 16px center;
+  text-overflow: ellipsis;
 }
 
 button {
@@ -77,7 +85,9 @@ button {
 button.secondary { background: var(--surface); border-color: var(--muted); color: var(--text); }
 button.danger { background: var(--error); }
 button:disabled { opacity: 0.5; cursor: not-allowed; }
-#retry { margin-top: 16px; }
+#retry, #join-devices { margin-top: 16px; }
+#devices { width: calc(100% - 48px); }
+#device-status { margin: 0 0 16px; }
 :focus-visible { outline: 3px solid var(--primary); outline-offset: 3px; }
 h1:focus { outline: none; }
 
@@ -91,7 +101,7 @@ video {
 }
 
 #preview { margin: 16px 0; }
-#preview, .self:not(.sharing) video { transform: scaleX(-1); }
+body:not(.rear-camera) :is(#preview, .self:not(.sharing) video) { transform: scaleX(-1); }
 
 .in-call { place-items: stretch; }
 

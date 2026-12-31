@@ -17,17 +17,36 @@ const mine = {
   cameraOff: sessionStorage.getItem("cameraOff") === "1",
   sharing: false,
 };
+// Devices picked in this tab, by the browser's name for each kind.
+const chosen = Object.fromEntries(["videoinput", "audioinput", "audiooutput"]
+  .map((kind) => [kind, sessionStorage.getItem(kind) ?? ""]));
 let stream, screen, socket, myID, selfTile, unread = 0, over = false;
 
 // --- Joining ---
 
+const exactly = (id) => (id ? { deviceId: { exact: id } } : {});
+const wantVideo = (id) => ({ ...videoSize, ...exactly(id) });
+const wantAudio = (id) => exactly(id); // the browser turns on echo cancellation by default
+
+// Opens the chosen devices, or the browser's default if one of them is gone or busy.
+// An "ideal" device ID is not enough: browsers may prefer another camera's resolution.
+async function openChosen({ video, audio }, cameraID = chosen.videoinput) {
+  const open = (camera, mic) => navigator.mediaDevices.getUserMedia({
+    video: video && wantVideo(camera),
+    audio: audio && wantAudio(mic),
+  });
+  try {
+    return await open(cameraID, chosen.audioinput);
+  } catch (err) {
+    if (err.name === "NotAllowedError" || !(cameraID || chosen.audioinput)) throw err;
+    return open("", "");
+  }
+}
+
 async function openCamera() {
   $("retry").hidden = true;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({
-      video: videoSize,
-      audio: true, // the browser turns on echo cancellation by default
-    });
+    stream = await openChosen({ video: true, audio: true });
   } catch (err) {
     $("join-status").textContent = {
       NotAllowedError: "Camera and microphone are blocked. Allow them in your browser's site settings, then try again.",
@@ -40,6 +59,8 @@ async function openCamera() {
   stream.getAudioTracks()[0].enabled = !mine.muted;
   if (mine.cameraOff) stopCamera();
   $("preview").srcObject = stream;
+  $("join-devices").hidden = false;
+  mirrorSelf();
   $("join-status").textContent = "";
   $("join-button").disabled = false;
   if (sessionStorage.getItem(joinedKey)) join(); // refreshed during the call
@@ -172,6 +193,7 @@ function addPeer({ id, name }) {
   // which never comes while the other person's camera is off.
   const audio = document.createElement("audio");
   audio.autoplay = true;
+  if (chosen.audiooutput) setSpeaker(audio).catch((err) => console.warn("could not use the chosen speaker", err));
   tile.tile.append(audio);
   pc.ontrack = ({ track }) => {
     (track.kind === "audio" ? audio : tile.video).srcObject = new MediaStream([track]);
@@ -278,13 +300,23 @@ function stopCamera() {
   }
 }
 
+// Rear phone cameras must not be mirrored, or text in view reads backwards.
+function mirrorSelf() {
+  document.body.classList.toggle("rear-camera", track("video")?.getSettings().facingMode === "environment");
+}
+
+// Camera changes run one after another, so two can never overlap.
+let deviceWork = Promise.resolve();
+const oneAtATime = (work) => () => (deviceWork = deviceWork.then(work));
+
 async function toggleCamera() {
   $("camera").disabled = true;
   try {
     if (mine.cameraOff) {
-      const [t] = (await navigator.mediaDevices.getUserMedia({ video: videoSize })).getVideoTracks();
+      const [t] = (await openChosen({ video: true, audio: false })).getVideoTracks();
       if (over) return t.stop();
       stream.addTrack(t);
+      mirrorSelf();
     } else {
       stopCamera();
     }
@@ -297,6 +329,101 @@ async function toggleCamera() {
     $("call-status").textContent = "Your camera could not start. Check that it is allowed and not in use, then try again.";
   } finally {
     $("camera").disabled = false;
+  }
+}
+
+// --- Choosing devices ---
+
+const setSpeaker = (audio) => audio.setSinkId(chosen.audiooutput);
+const canSetSpeaker = "setSinkId" in HTMLMediaElement.prototype;
+
+async function listDevices() {
+  const devices = await navigator.mediaDevices.enumerateDevices();
+  const inUse = {
+    videoinput: track("video")?.getSettings().deviceId,
+    audioinput: track("audio")?.getSettings().deviceId,
+  };
+  for (const [kind, word] of [["videoinput", "Camera"], ["audioinput", "Microphone"], ["audiooutput", "Speaker"]]) {
+    const found = devices.filter((d) => d.kind === kind && d.deviceId);
+    const select = $(kind);
+    select.replaceChildren(...found.map((d, i) => new Option(d.label || `${word} ${i + 1}`, d.deviceId)));
+    const current = inUse[kind] || chosen[kind];
+    if (found.some((d) => d.deviceId === current)) select.value = current;
+    select.disabled = found.length === 0;
+  }
+  // Some browsers leave speaker choice to the system.
+  $("speaker-row").hidden = !canSetSpeaker || !$("audiooutput").options.length;
+}
+
+async function openDevices() {
+  $("device-status").textContent = "";
+  await listDevices();
+  $("devices").showModal();
+}
+
+async function useCamera(id) {
+  if (mine.cameraOff) return; // used the next time the camera is turned on
+  // Close the old one first: many phones cannot open two cameras at once.
+  const before = track("video")?.getSettings().deviceId;
+  stopCamera();
+  let failure, video;
+  try {
+    video = await navigator.mediaDevices.getUserMedia({ video: wantVideo(id) });
+  } catch (err) {
+    failure = err;
+    video = await openChosen({ video: true, audio: false }, before).catch(() => null);
+  }
+  const t = video?.getVideoTracks()[0];
+  if (over) return t?.stop();
+  if (t) stream.addTrack(t);
+  else mine.cameraOff = true; // neither works, so show initials rather than a frozen picture
+  mirrorSelf();
+  if (selfTile) showMine();
+  await sendVideo();
+  if (failure) throw failure;
+}
+
+async function useMicrophone(id) {
+  const [t] = (await navigator.mediaDevices.getUserMedia({ audio: wantAudio(id) })).getAudioTracks();
+  if (over) return t.stop();
+  t.enabled = !mine.muted;
+  const old = track("audio");
+  stream.addTrack(t);
+  stream.removeTrack(old);
+  await Promise.all([...peers.values()].map(({ pc }) =>
+    pc.getTransceivers().find((x) => x.receiver.track.kind === "audio")?.sender.replaceTrack(t)));
+  old.stop();
+}
+
+async function useSpeaker(id) {
+  const before = chosen.audiooutput;
+  chosen.audiooutput = id;
+  try {
+    await Promise.all([...document.querySelectorAll("#tiles audio")].map(setSpeaker));
+  } catch (err) {
+    chosen.audiooutput = before;
+    await Promise.allSettled([...document.querySelectorAll("#tiles audio")].map(setSpeaker));
+    throw err;
+  }
+}
+
+async function changeDevice(kind) {
+  const id = $(kind).value;
+  const selects = document.querySelectorAll("#devices select");
+  for (const s of selects) s.disabled = true;
+  $("device-status").textContent = "Switching…";
+  try {
+    await { videoinput: useCamera, audioinput: useMicrophone, audiooutput: useSpeaker }[kind](id);
+    chosen[kind] = id;
+    sessionStorage.setItem(kind, id);
+    $("device-status").textContent = kind === "videoinput" && mine.cameraOff
+      ? "This camera is used when you turn your camera on." : "Switched.";
+  } catch (err) {
+    console.warn("could not switch device", err);
+    $("device-status").textContent = "That device could not start. Check that it is connected and not in use by another app.";
+  } finally {
+    if (!over) await listDevices();
+    $(kind).focus();
   }
 }
 
@@ -465,6 +592,7 @@ function hangUp() {
 
 function finish(title, text) {
   hangUp();
+  $("devices").close();
   $("join").hidden = $("call").hidden = true;
   document.body.classList.remove("in-call", "chat-open");
   $("over-title").textContent = title;
@@ -489,7 +617,13 @@ $("mic").addEventListener("click", () => {
   track("audio").enabled = !mine.muted;
   showMine();
 });
-$("camera").addEventListener("click", toggleCamera);
+$("camera").addEventListener("click", oneAtATime(toggleCamera));
+$("join-devices").addEventListener("click", openDevices);
+$("call-devices").addEventListener("click", openDevices);
+for (const kind of Object.keys(chosen)) $(kind).addEventListener("change", oneAtATime(() => changeDevice(kind)));
+navigator.mediaDevices?.addEventListener("devicechange", oneAtATime(async () => {
+  if ($("devices").open) await listDevices(); // something was plugged in or removed
+}));
 $("share").hidden = !navigator.mediaDevices?.getDisplayMedia; // phones cannot share
 $("share").addEventListener("click", () => (mine.sharing ? stopSharing() : startSharing()));
 $("chat-toggle").addEventListener("click", toggleChat);

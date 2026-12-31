@@ -17,6 +17,7 @@
       <button type="submit" id="join-button" disabled>Join call</button>
     </form>
     <p id="join-status" class="status" role="status">Allow camera and microphone access to continue.</p>
+    <button type="button" id="join-devices" class="secondary" hidden>Choose camera, microphone or speaker</button>
     <button type="button" id="retry" class="secondary" hidden>Try again</button>
   </main>
 
@@ -33,6 +34,7 @@
     <div id="controls">
       <button type="button" id="mic" class="secondary">Mute</button>
       <button type="button" id="camera" class="secondary">Turn camera off</button>
+      <button type="button" id="call-devices" class="secondary">Devices</button>
       <button type="button" id="share" class="secondary">Share screen</button>
       <button type="button" id="chat-toggle" class="secondary" aria-expanded="false" aria-controls="chat">Chat</button>
       <button type="button" id="leave" class="secondary">Leave</button>
@@ -57,6 +59,20 @@
     <h1 id="over-title" tabindex="-1"></h1>
     <p id="over-text"></p>
   </main>
+
+  <dialog id="devices" aria-labelledby="devices-title">
+    <h2 id="devices-title">Devices</h2>
+    <label for="videoinput">Camera</label>
+    <select id="videoinput"></select>
+    <label for="audioinput">Microphone</label>
+    <select id="audioinput"></select>
+    <div id="speaker-row">
+      <label for="audiooutput">Speaker</label>
+      <select id="audiooutput"></select>
+    </div>
+    <p id="device-status" class="status" role="status"></p>
+    <form method="dialog"><button>Done</button></form>
+  </dialog>
 
   <dialog id="confirm-end" aria-labelledby="confirm-title">
     <h2 id="confirm-title">End the meeting for everyone?</h2>
