@@ -91,7 +91,7 @@ video {
 }
 
 #preview { margin: 16px 0; }
-#preview, .self video { transform: scaleX(-1); }
+#preview, .self:not(.sharing) video { transform: scaleX(-1); }
 
 .in-call { place-items: stretch; }
 
@@ -114,7 +114,7 @@ video {
 #tiles {
   flex: 1;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(400px, 50% - 8px)), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(240px, 50% - 8px)), 1fr));
   align-content: center;
   gap: 16px;
 }
@@ -128,10 +128,48 @@ video {
 /* Two rows: narrow the grid so both fit above the controls. */
 @media (min-width: 900px) {
   #tiles:has(figure:nth-child(3)) {
-    width: min(100%, max(816px, (100vh - 200px) * 16 / 9));
+    width: min(100%, max(496px, (100vh - 200px) * 16 / 9));
     margin: 0 auto;
   }
 }
+
+/* Shared screen on top, people in a row below. */
+#tiles:has(figure.sharing) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  width: 100%;
+}
+
+#tiles:has(figure.sharing) figure:not(.sharing) { flex: 0 0 160px; }
+#tiles figure.sharing { order: -1; flex: 1 0 100%; height: min(75vw, max(240px, 100vh - 340px)); }
+.sharing video { height: 100%; aspect-ratio: auto; object-fit: contain; }
+#tiles:has(figure.sharing) figure:not(.sharing) figcaption { left: 8px; bottom: 8px; max-width: calc(100% - 16px); }
+
+#chat {
+  position: fixed;
+  z-index: 2;
+  inset: 24px 24px 24px auto;
+  width: 320px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+}
+
+.chat-open { padding-right: 368px; }
+.chat-head { display: flex; align-items: center; justify-content: space-between; }
+.chat-head h2 { margin: 0; }
+.chat-head button { width: auto; }
+.chat-note { margin: 0; color: var(--muted); font-size: 14px; }
+#chat-log { flex: 1; min-height: 0; overflow-y: auto; }
+#chat-log > div { margin-bottom: 8px; }
+#chat-log p { margin: 0; overflow-wrap: anywhere; }
+#chat-log > div:not(.chat-note) p { color: var(--text); }
+#chat-form input { margin-bottom: 8px; }
 
 .request {
   display: flex;
@@ -190,6 +228,8 @@ dialog::backdrop { background: rgb(43 38 34 / 0.4); }
 dialog form { display: flex; gap: 8px; }
 
 @media (max-width: 720px) {
+  .chat-open { padding-right: 24px; }
+  #chat { inset: 0; width: auto; border: 0; border-radius: 0; }
   #invite { flex-wrap: wrap; }
   #invite input { flex: 1; min-width: 0; }
   #invite label { width: 100%; }

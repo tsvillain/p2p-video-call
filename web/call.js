@@ -6,15 +6,18 @@ const joinedKey = `joined:${meetingID}`;
 const iceServers = [{ urls: "stun:stun.cloudflare.com:3478" }];
 
 const videoSize = { width: { ideal: 1280 }, height: { ideal: 720 } };
-const maxVideoBitrate = 1_000_000; // each person uploads their video up to 3 times
+const cameraBitrate = 1_000_000; // each person uploads their video up to 3 times
+const screenBitrate = 2_000_000; // small text needs more
+const maxChatLength = 2000;
 
-const peers = new Map(); // id -> { pc, tile, channel }
+const peers = new Map(); // id -> { name, pc, tile, state, chat, sharing }
 // Kept for this tab, so a refresh never turns a muted microphone or camera back on.
 const mine = {
   muted: sessionStorage.getItem("muted") === "1",
   cameraOff: sessionStorage.getItem("cameraOff") === "1",
+  sharing: false,
 };
-let stream, socket, selfTile, over = false;
+let stream, screen, socket, myID, selfTile, unread = 0, over = false;
 
 // --- Joining ---
 
@@ -136,7 +139,8 @@ async function handle(msg) {
   }
 }
 
-function enterCall({ role, url }) {
+function enterCall({ id, role, url }) {
+  myID = id;
   sessionStorage.setItem(joinedKey, "1");
   $("join").hidden = true;
   $("call").hidden = false;
@@ -156,6 +160,9 @@ function enterCall({ role, url }) {
 // --- Direct connections ---
 
 const track = (kind) => stream.getTracks().find((t) => t.kind === kind) ?? null;
+// A shared screen takes the camera's place in the call.
+const outgoing = (kind) => (kind === "video" && screen) || track(kind);
+const videoSender = (pc) => pc.getTransceivers().find((t) => t.receiver.track.kind === "video")?.sender;
 
 function addPeer({ id, name }) {
   const pc = new RTCPeerConnection({ iceServers });
@@ -180,32 +187,47 @@ function addPeer({ id, name }) {
       failed: "Could not connect directly. One of your networks may block it. Try another network, such as a phone hotspot.",
     }[pc.connectionState] ?? "Connecting…";
   };
-  // Mute and camera state travels directly, so it works even if the tunnel drops.
-  const channel = pc.createDataChannel("state", { negotiated: true, id: 0 });
-  channel.onopen = () => channel.send(JSON.stringify(mine));
-  channel.onmessage = ({ data }) => {
-    try {
-      const state = JSON.parse(data);
-      tile.show({ muted: !!state.muted, cameraOff: !!state.cameraOff });
-    } catch { /* ignore anything malformed */ }
+  // State and chat travel directly, so they skip the server and survive a lost tunnel.
+  const state = pc.createDataChannel("state", { negotiated: true, id: 0 });
+  const chat = pc.createDataChannel("chat", { negotiated: true, id: 1 });
+  const peer = { name, pc, tile: tile.tile, state, chat, sharing: false };
+  state.onopen = () => state.send(JSON.stringify(mine));
+  state.onmessage = ({ data }) => {
+    let got;
+    try { got = JSON.parse(data) ?? {}; } catch { return; }
+    peer.sharing = !!got.sharing;
+    tile.show({ muted: !!got.muted, cameraOff: !!got.cameraOff, sharing: peer.sharing });
+    // Two people started at the same moment: everyone agrees that the lower ID wins.
+    if (peer.sharing && mine.sharing && id < myID) stopSharing();
+    updateShareButton();
   };
-  peers.set(id, { pc, tile: tile.tile, channel });
+  chat.onmessage = ({ data }) => {
+    if (typeof data === "string") addChat(name, data.slice(0, maxChatLength));
+  };
+  peers.set(id, peer);
   updateStatus();
   return pc;
 }
 
 function limitVideo(pc) {
-  const sender = pc.getTransceivers().find((t) => t.receiver.track.kind === "video")?.sender;
+  const sender = videoSender(pc);
   const params = sender?.getParameters();
   if (!params?.encodings?.length) return;
-  params.encodings[0].maxBitrate = maxVideoBitrate;
+  params.encodings[0].maxBitrate = screen ? screenBitrate : cameraBitrate;
   sender.setParameters(params).catch((err) => console.warn("could not limit video", err));
+}
+
+async function sendVideo() {
+  await Promise.all([...peers.values()].map(async ({ pc }) => {
+    await videoSender(pc)?.replaceTrack(outgoing("video"));
+    limitVideo(pc);
+  }));
 }
 
 async function offerTo(peer) {
   const pc = addPeer(peer);
   // Both kinds are always set up, so a camera turned on later needs no new offer.
-  for (const kind of ["audio", "video"]) pc.addTransceiver(track(kind) ?? kind);
+  for (const kind of ["audio", "video"]) pc.addTransceiver(outgoing(kind) ?? kind);
   await pc.setLocalDescription();
   send({ type: "signal", to: peer.id, data: { description: pc.localDescription } });
 }
@@ -218,7 +240,7 @@ async function onSignal(from, { description, candidate }) {
   if (description.type === "offer") {
     for (const t of pc.getTransceivers()) {
       t.direction = "sendrecv";
-      await t.sender.replaceTrack(track(t.receiver.track.kind));
+      await t.sender.replaceTrack(outgoing(t.receiver.track.kind));
     }
     await pc.setLocalDescription();
     send({ type: "signal", to: from, data: { description: pc.localDescription } });
@@ -232,6 +254,7 @@ function removePeer(id) {
   peer.tile.remove();
   peers.delete(id);
   updateStatus();
+  updateShareButton();
 }
 
 // --- Microphone and camera ---
@@ -242,8 +265,8 @@ function showMine() {
   $("mic").textContent = mine.muted ? "Unmute" : "Mute";
   $("camera").textContent = mine.cameraOff ? "Turn camera on" : "Turn camera off";
   selfTile.show(mine);
-  for (const { channel } of peers.values()) {
-    if (channel.readyState === "open") channel.send(JSON.stringify(mine));
+  for (const { state } of peers.values()) {
+    if (state.readyState === "open") state.send(JSON.stringify(mine));
   }
 }
 
@@ -267,16 +290,108 @@ async function toggleCamera() {
     }
     mine.cameraOff = !mine.cameraOff;
     showMine();
-    $("call-status").textContent = "";
     updateStatus();
-    await Promise.all([...peers.values()].map(({ pc }) =>
-      pc.getTransceivers().find((t) => t.receiver.track.kind === "video")?.sender.replaceTrack(track("video"))));
+    await sendVideo();
   } catch (err) {
     console.error("camera change failed", err);
     $("call-status").textContent = "Your camera could not start. Check that it is allowed and not in use, then try again.";
   } finally {
     $("camera").disabled = false;
   }
+}
+
+// --- Screen sharing ---
+
+function updateShareButton() {
+  $("share").textContent = mine.sharing ? "Stop sharing" : "Share screen";
+  $("share").disabled = !mine.sharing && [...peers.values()].some((p) => p.sharing);
+}
+
+async function startSharing() {
+  $("share").disabled = true;
+  try {
+    const [t] = (await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { max: 15 } } })).getVideoTracks();
+    if (over || [...peers.values()].some((p) => p.sharing)) { // changed while the picker was open
+      t.stop();
+      return;
+    }
+    t.contentHint = "detail"; // keep text sharp rather than motion smooth
+    t.onended = stopSharing; // the browser's own "Stop sharing" button
+    screen = t;
+    mine.sharing = true;
+    selfTile.video.srcObject = new MediaStream([t]);
+    showMine();
+    updateStatus();
+    await sendVideo();
+  } catch (err) {
+    console.warn("screen sharing did not start", err);
+    if (mine.sharing) stopSharing();
+    $("call-status").textContent = "Screen sharing did not start. If you did not cancel it, allow screen recording for your browser in your computer's settings.";
+  } finally {
+    updateShareButton();
+  }
+}
+
+function stopSharing() {
+  if (!screen) return;
+  screen.onended = null;
+  screen.stop();
+  screen = undefined;
+  mine.sharing = false;
+  selfTile.video.srcObject = stream;
+  showMine();
+  updateShareButton();
+  sendVideo().catch((err) => console.error("could not return to the camera", err));
+}
+
+// --- Chat ---
+
+function addChat(name, text) {
+  const entry = document.createElement("div");
+  if (name) {
+    const who = document.createElement("strong");
+    who.textContent = name;
+    entry.append(who);
+  } else {
+    entry.className = "chat-note";
+  }
+  const body = document.createElement("p");
+  body.textContent = text;
+  entry.append(body);
+  const log = $("chat-log");
+  log.append(entry);
+  if (log.children.length > 500) log.firstElementChild.remove();
+  log.scrollTop = log.scrollHeight;
+  if ($("chat").hidden && name) unread++;
+  updateChatButton();
+}
+
+function updateChatButton() {
+  $("chat-toggle").textContent = unread ? `Chat (${unread} new)` : "Chat";
+  $("chat-toggle").setAttribute("aria-expanded", String(!$("chat").hidden));
+}
+
+function toggleChat() {
+  const open = $("chat").hidden;
+  $("chat").hidden = !open;
+  document.body.classList.toggle("chat-open", open);
+  if (open) unread = 0;
+  updateChatButton();
+  (open ? $("chat-text") : $("chat-toggle")).focus();
+}
+
+function sendChat(text) {
+  const missed = [];
+  for (const { name, chat } of peers.values()) {
+    try {
+      chat.send(text); // throws unless the channel is open
+    } catch {
+      missed.push(name);
+    }
+  }
+  addChat("You", text);
+  if (!peers.size) addChat("", "Nobody else is here, so nobody received this.");
+  else if (missed.length) addChat("", `Not delivered to ${missed.join(", ")}.`);
 }
 
 // --- Join requests (host only) ---
@@ -327,9 +442,11 @@ function addTile(name) {
   note.setAttribute("role", "status");
   tile.append(video, avatar, label, note);
   $("tiles").append(tile);
-  const show = ({ muted, cameraOff }) => {
-    label.textContent = muted ? `${name} (muted)` : name;
-    avatar.hidden = !cameraOff;
+  const show = ({ muted, cameraOff, sharing }) => {
+    const notes = [sharing && "sharing screen", muted && "muted"].filter(Boolean).join(", ");
+    label.textContent = notes ? `${name} (${notes})` : name;
+    avatar.hidden = !cameraOff || sharing;
+    tile.classList.toggle("sharing", sharing);
   };
   return { tile, video, note, show };
 }
@@ -343,12 +460,13 @@ function hangUp() {
   socket?.close();
   for (const id of [...peers.keys()]) removePeer(id);
   stream?.getTracks().forEach((track) => track.stop());
+  screen?.stop();
 }
 
 function finish(title, text) {
   hangUp();
   $("join").hidden = $("call").hidden = true;
-  document.body.classList.remove("in-call");
+  document.body.classList.remove("in-call", "chat-open");
   $("over-title").textContent = title;
   $("over-text").textContent = text;
   $("over").hidden = false;
@@ -372,6 +490,17 @@ $("mic").addEventListener("click", () => {
   showMine();
 });
 $("camera").addEventListener("click", toggleCamera);
+$("share").hidden = !navigator.mediaDevices?.getDisplayMedia; // phones cannot share
+$("share").addEventListener("click", () => (mine.sharing ? stopSharing() : startSharing()));
+$("chat-toggle").addEventListener("click", toggleChat);
+$("chat-close").addEventListener("click", toggleChat);
+$("chat-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const text = $("chat-text").value.trim();
+  if (!text) return;
+  sendChat(text);
+  $("chat-text").value = "";
+});
 $("leave").addEventListener("click", () => {
   sessionStorage.removeItem(joinedKey);
   finish("You left the call", hostKey

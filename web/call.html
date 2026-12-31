@@ -33,9 +33,24 @@
     <div id="controls">
       <button type="button" id="mic" class="secondary">Mute</button>
       <button type="button" id="camera" class="secondary">Turn camera off</button>
+      <button type="button" id="share" class="secondary">Share screen</button>
+      <button type="button" id="chat-toggle" class="secondary" aria-expanded="false" aria-controls="chat">Chat</button>
       <button type="button" id="leave" class="secondary">Leave</button>
       <button type="button" id="end" class="danger" hidden>End meeting</button>
     </div>
+    <section id="chat" aria-labelledby="chat-title" hidden>
+      <div class="chat-head">
+        <h2 id="chat-title">Chat</h2>
+        <button type="button" id="chat-close" class="secondary">Close</button>
+      </div>
+      <p class="chat-note">Messages go straight to the people here now and are never saved.</p>
+      <div id="chat-log" role="log" aria-labelledby="chat-title" tabindex="0"></div>
+      <form id="chat-form">
+        <label for="chat-text">Message</label>
+        <input id="chat-text" maxlength="2000" autocomplete="off">
+        <button type="submit">Send</button>
+      </form>
+    </section>
   </main>
 
   <main id="over" class="card" hidden>
