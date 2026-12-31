@@ -8,6 +8,7 @@ import (
 )
 
 func TestHandler(t *testing.T) {
+	t.Parallel()
 	h := newServer("test-key", fakeTunnel(nil)).handler()
 	for _, tc := range []struct {
 		path, contains string

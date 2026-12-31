@@ -7,6 +7,7 @@ import (
 )
 
 func TestHostActionsRequireKey(t *testing.T) {
+	t.Parallel()
 	const key = "test-key"
 	h := newServer(key, fakeTunnel(nil)).handler()
 	for _, path := range []string{"/api/create", "/api/end"} {

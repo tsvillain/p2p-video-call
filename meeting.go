@@ -18,7 +18,8 @@ import (
 )
 
 const (
-	maxPeople       = 2 // M2 raises this to 4, together with host approval
+	maxPeople       = 4 // everyone uploads to everyone else, so this stays small
+	maxWaiting      = 10
 	maxNameLength   = 40
 	maxMessageBytes = 64 << 10
 	joinTimeout     = 10 * time.Second
@@ -26,16 +27,17 @@ const (
 )
 
 type message struct {
-	Type  string          `json:"type"`
-	ID    string          `json:"id,omitempty"`
-	Name  string          `json:"name,omitempty"`
-	Key   string          `json:"key,omitempty"`
-	Role  string          `json:"role,omitempty"`
-	URL   string          `json:"url,omitempty"`
-	To    string          `json:"to,omitempty"`
-	From  string          `json:"from,omitempty"`
-	Peers []peer          `json:"peers,omitempty"`
-	Data  json.RawMessage `json:"data,omitempty"`
+	Type    string          `json:"type"`
+	ID      string          `json:"id,omitempty"`
+	Name    string          `json:"name,omitempty"`
+	Key     string          `json:"key,omitempty"`
+	Role    string          `json:"role,omitempty"`
+	URL     string          `json:"url,omitempty"`
+	To      string          `json:"to,omitempty"`
+	From    string          `json:"from,omitempty"`
+	Peers   []peer          `json:"peers,omitempty"`
+	Waiting []peer          `json:"waiting,omitempty"`
+	Data    json.RawMessage `json:"data,omitempty"`
 }
 
 type peer struct {
@@ -45,10 +47,11 @@ type peer struct {
 
 type participant struct {
 	peer
-	host bool
-	conn *websocket.Conn
-	send chan message  // closed, under server.mu, when the participant is removed
-	done chan struct{} // closed when every queued message is written and conn is closed
+	host   bool
+	joined bool // false while waiting for the host's approval; guarded by server.mu
+	conn   *websocket.Conn
+	send   chan message  // closed, under server.mu, when the participant is removed
+	done   chan struct{} // closed when every queued message is written and conn is closed
 }
 
 type meeting struct {
@@ -65,6 +68,16 @@ func (m *meeting) host() *participant {
 		}
 	}
 	return nil
+}
+
+func (m *meeting) joinedGuests() int {
+	n := 0
+	for _, p := range m.people {
+		if p.joined && !p.host {
+			n++
+		}
+	}
+	return n
 }
 
 // server holds the one active meeting. Its fields can be replaced in tests.
@@ -127,8 +140,14 @@ func (s *server) create() (*meeting, error) {
 	s.meeting = m
 	go func() {
 		<-t.done
-		if s.find(m.id) != nil {
-			log.Print("The tunnel stopped, so nobody new can join. End this meeting and create another.")
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.meeting != m {
+			return // stopped on purpose
+		}
+		log.Print("The tunnel stopped, so nobody new can join. End this meeting and create another.")
+		if host := m.host(); host != nil {
+			m.post(host, message{Type: "link-lost"})
 		}
 	}()
 	return m, nil
@@ -214,7 +233,8 @@ func (m *meeting) remove(p *participant) {
 	}
 }
 
-// join adds someone, or returns why it cannot.
+// join admits the host at once and puts guests in the waiting list. It returns
+// why someone cannot join, if so.
 func (s *server) join(m *meeting, p *participant) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -227,32 +247,99 @@ func (s *server) join(m *meeting, p *participant) string {
 			m.post(old, message{Type: "replaced"})
 			s.dropLocked(m, old)
 		}
-	} else {
-		guests := len(m.people)
-		if m.host() != nil {
-			guests--
-		}
-		if guests >= maxPeople-1 { // one seat always stays free for the host
-			return "full"
-		}
+		m.people[p.ID] = p
+		m.admit(p)
+		return ""
 	}
-	welcome := message{Type: "welcome", ID: p.ID, Role: "guest"}
-	if p.host {
-		welcome.Role, welcome.URL = "host", m.tunnel.url+"/m/"+m.id
+	if m.joinedGuests() >= maxPeople-1 { // one seat always stays free for the host
+		return "full"
 	}
+	waiting := 0
 	for _, other := range m.people {
-		welcome.Peers = append(welcome.Peers, other.peer)
-		m.post(other, message{Type: "peer-joined", ID: p.ID, Name: p.Name})
+		if !other.joined {
+			waiting++
+		}
+	}
+	if waiting >= maxWaiting {
+		return "busy"
 	}
 	m.people[p.ID] = p
-	m.post(p, welcome)
+	m.post(p, message{Type: "waiting"})
+	if host := m.host(); host != nil {
+		m.post(host, message{Type: "request", ID: p.ID, Name: p.Name})
+	}
 	return ""
 }
 
+// admit moves someone into the call and introduces everyone. Needs server.mu.
+func (m *meeting) admit(p *participant) {
+	welcome := message{Type: "welcome", ID: p.ID, Role: "guest"}
+	for _, other := range m.people {
+		switch {
+		case other == p:
+		case other.joined:
+			welcome.Peers = append(welcome.Peers, other.peer)
+			m.post(other, message{Type: "peer-joined", ID: p.ID, Name: p.Name})
+		case p.host:
+			welcome.Waiting = append(welcome.Waiting, other.peer)
+		}
+	}
+	if p.host {
+		welcome.Role, welcome.URL = "host", m.tunnel.url+"/m/"+m.id
+	}
+	p.joined = true
+	m.post(p, welcome)
+	if p.host {
+		select {
+		case <-m.tunnel.done:
+			m.post(p, message{Type: "link-lost"})
+		default:
+		}
+	}
+}
+
+// decide lets a waiting guest in or turns them away. Only the host may call it.
+func (s *server) decide(m *meeting, by *participant, id string, approve bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.meeting != m || m.people[by.ID] != by || !by.host {
+		return
+	}
+	p := m.people[id]
+	if p == nil || p.joined {
+		return
+	}
+	if !approve {
+		s.turnAway(m, p, "declined")
+		return
+	}
+	m.admit(p)
+	if m.joinedGuests() < maxPeople-1 {
+		return
+	}
+	for _, other := range m.people { // that was the last seat
+		if !other.joined {
+			s.turnAway(m, other, "full")
+		}
+	}
+}
+
+func (s *server) turnAway(m *meeting, p *participant, reason string) {
+	m.post(p, message{Type: reason})
+	s.dropLocked(m, p)
+}
+
+// dropLocked removes someone and tells those who knew about them: everyone in the
+// call for a participant, only the host for a waiting guest. Needs server.mu.
 func (s *server) dropLocked(m *meeting, p *participant) {
 	m.remove(p)
 	for _, other := range m.people {
-		m.post(other, message{Type: "peer-left", ID: p.ID})
+		switch {
+		case p.joined && other.joined:
+			m.post(other, message{Type: "peer-left", ID: p.ID})
+		case !p.joined && other.host:
+			m.post(other, message{Type: "request-gone", ID: p.ID})
+		}
 	}
 }
 
@@ -272,10 +359,10 @@ func (s *server) leave(m *meeting, p *participant) {
 func (s *server) relay(m *meeting, from *participant, msg message) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.meeting != m || m.people[from.ID] != from {
+	if s.meeting != m || m.people[from.ID] != from || !from.joined {
 		return
 	}
-	if to := m.people[msg.To]; to != nil && to != from {
+	if to := m.people[msg.To]; to != nil && to != from && to.joined {
 		m.post(to, message{Type: "signal", From: from.ID, Data: msg.Data})
 	}
 }
@@ -344,8 +431,11 @@ func (s *server) serveWS(w http.ResponseWriter, r *http.Request) {
 		if err := wsjson.Read(ctx, conn, &msg); err != nil {
 			break
 		}
-		if msg.Type == "signal" {
+		switch msg.Type {
+		case "signal":
 			s.relay(m, p, msg)
+		case "approve", "decline":
+			s.decide(m, p, msg.ID, msg.Type == "approve")
 		}
 	}
 	s.leave(m, p)

@@ -61,6 +61,16 @@ func (c client) expect(typ string) message {
 	return m
 }
 
+// admit has a guest ask to join and the host let them in.
+func admit(t *testing.T, host client, base, id, name string) (client, message) {
+	t.Helper()
+	guest := dial(t, base, id, name, "")
+	guest.expect("waiting")
+	host.write(message{Type: "approve", ID: host.expect("request").ID})
+	host.expect("peer-joined")
+	return guest, guest.expect("welcome")
+}
+
 func setup(t *testing.T) (s *server, m *meeting, base string, stopped chan struct{}) {
 	t.Helper()
 	stopped = make(chan struct{})
@@ -95,6 +105,7 @@ func status(t *testing.T, url string) int {
 }
 
 func TestMeetingLifecycle(t *testing.T) {
+	t.Parallel()
 	s, m, base, stopped := setup(t)
 	if again, _ := s.create(); again != m {
 		t.Error("creating twice should return the active meeting")
@@ -109,15 +120,14 @@ func TestMeetingLifecycle(t *testing.T) {
 	if w := host.expect("welcome"); w.Role != "host" || !strings.HasSuffix(w.URL, "/m/"+m.id) {
 		t.Errorf("host welcome: %+v", w)
 	}
-	guest := dial(t, base, m.id, "Guest", "")
-	if w := guest.expect("welcome"); w.Role != "guest" || w.URL != "" || len(w.Peers) != 1 {
+	guest, w := admit(t, host, base, m.id, "Guest")
+	if w.Role != "guest" || w.URL != "" || len(w.Peers) != 1 {
 		t.Errorf("guest welcome: %+v", w)
 	}
 	r, _ := http.NewRequest("POST", base+"/api/end", nil)
 	r.Header.Set("Authorization", "Bearer test-key")
 	go http.DefaultClient.Do(r)
 	guest.expect("ended")
-	host.expect("peer-joined")
 	host.expect("ended")
 	waitClosed(t, stopped, "stopping the tunnel")
 	for _, path := range []string{"/m/", "/ws/"} {
@@ -128,15 +138,11 @@ func TestMeetingLifecycle(t *testing.T) {
 }
 
 func TestRelay(t *testing.T) {
+	t.Parallel()
 	_, m, base, _ := setup(t)
 	host := dial(t, base, m.id, "Host", "test-key")
 	hostID := host.expect("welcome").ID
-	guest := dial(t, base, m.id, "Guest", "wrong-key")
-	welcome := guest.expect("welcome")
-	if welcome.Role != "guest" {
-		t.Fatal("a wrong key must not make a host")
-	}
-	host.expect("peer-joined")
+	guest, welcome := admit(t, host, base, m.id, "Guest")
 
 	guest.write(message{Type: "signal", To: "nobody", Data: []byte(`1`)})
 	guest.write(message{Type: "ended", To: hostID})
@@ -146,30 +152,109 @@ func TestRelay(t *testing.T) {
 		t.Errorf("relayed %+v, want it stamped with the real sender", got)
 	}
 
-	dial(t, base, m.id, "Third", "").expect("full")
 	dial(t, base, m.id, " \n", "").expect("name-required")
 
 	guest.conn.CloseNow()
 	if left := host.expect("peer-left"); left.ID != welcome.ID {
 		t.Errorf("wrong peer left: %+v", left)
 	}
-	dial(t, base, m.id, "Next", "").expect("welcome") // the seat is free again
 }
 
-func TestGuestsCannotTakeHostSeat(t *testing.T) {
+func TestUnapprovedGuestReachesNobody(t *testing.T) {
+	t.Parallel()
 	_, m, base, _ := setup(t)
-	dial(t, base, m.id, "Guest", "").expect("welcome")
-	dial(t, base, m.id, "Second", "").expect("full")
-	dial(t, base, m.id, "Host", "test-key").expect("welcome")
+	host := dial(t, base, m.id, "Host", "test-key")
+	hostID := host.expect("welcome").ID
+	guest, g := admit(t, host, base, m.id, "Guest")
+
+	stranger := dial(t, base, m.id, "Stranger", "wrong-key")
+	if w := stranger.expect("waiting"); w.ID != "" || w.Peers != nil || w.URL != "" {
+		t.Errorf("waiting guest learned too much: %+v", w)
+	}
+	strangerID := host.expect("request").ID
+
+	// Neither the stranger nor another guest can approve, and no setup data passes.
+	stranger.write(message{Type: "approve", ID: strangerID})
+	stranger.write(message{Type: "signal", To: hostID, Data: []byte(`1`)})
+	stranger.write(message{Type: "signal", To: g.ID, Data: []byte(`1`)})
+	guest.write(message{Type: "approve", ID: strangerID})
+	guest.write(message{Type: "decline", ID: strangerID})
+	guest.write(message{Type: "signal", To: strangerID, Data: []byte(`1`)})
+	guest.write(message{Type: "signal", To: hostID, Data: []byte(`"marker"`)})
+	if got := host.expect("signal"); string(got.Data) != `"marker"` {
+		t.Errorf("host received %s", got.Data)
+	}
+
+	host.write(message{Type: "decline", ID: strangerID})
+	stranger.expect("declined") // strict order: nothing arrived before this
+	if gone := host.expect("request-gone"); gone.ID != strangerID {
+		t.Errorf("wrong request gone: %+v", gone)
+	}
+	host.write(message{Type: "signal", To: g.ID, Data: []byte(`"after"`)})
+	if got := guest.expect("signal"); string(got.Data) != `"after"` {
+		t.Errorf("guest received %s", got.Data)
+	}
+}
+
+func TestFourPeopleThenFull(t *testing.T) {
+	t.Parallel()
+	_, m, base, _ := setup(t)
+	host := dial(t, base, m.id, "Host", "test-key")
+	host.expect("welcome")
+	admit(t, host, base, m.id, "A")
+	b, _ := admit(t, host, base, m.id, "B")
+	c := dial(t, base, m.id, "C", "")
+	c.expect("waiting")
+	cID := host.expect("request").ID
+	d := dial(t, base, m.id, "D", "")
+	d.expect("waiting")
+	host.expect("request")
+
+	host.write(message{Type: "approve", ID: cID})
+	if w := c.expect("welcome"); len(w.Peers) != 3 {
+		t.Errorf("fourth person sees %d others, want 3", len(w.Peers))
+	}
+	d.expect("full") // already waiting when the last seat went
+	dial(t, base, m.id, "E", "").expect("full")
+	host.expect("peer-joined")
+	host.expect("request-gone")
+
+	b.conn.CloseNow()
+	host.expect("peer-left")
+	admit(t, host, base, m.id, "F") // the seat is free again
+}
+
+func TestGuestsWaitForHost(t *testing.T) {
+	t.Parallel()
+	_, m, base, _ := setup(t)
+	for range maxWaiting {
+		dial(t, base, m.id, "Early", "").expect("waiting")
+	}
+	dial(t, base, m.id, "Late", "").expect("busy")
+	host := dial(t, base, m.id, "Host", "test-key")
+	if w := host.expect("welcome"); len(w.Waiting) != maxWaiting || w.Peers != nil {
+		t.Errorf("host sees %d waiting, %d in call", len(w.Waiting), len(w.Peers))
+	}
+}
+
+func TestHostToldWhenLinkLost(t *testing.T) {
+	t.Parallel()
+	_, m, base, _ := setup(t)
+	lost := make(chan struct{})
+	m.tunnel = &tunnel{url: m.tunnel.url, stop: m.tunnel.stop, done: lost}
+	close(lost)
+	host := dial(t, base, m.id, "Host", "test-key")
+	host.expect("welcome")
+	host.expect("link-lost")
 }
 
 func TestHostAwayEndsMeeting(t *testing.T) {
+	t.Parallel()
 	s, m, base, stopped := setup(t)
 	s.hostReturns = 300 * time.Millisecond
 	host := dial(t, base, m.id, "Host", "test-key")
 	host.expect("welcome")
-	guest := dial(t, base, m.id, "Guest", "")
-	guest.expect("welcome")
+	guest, _ := admit(t, host, base, m.id, "Guest")
 
 	host.conn.CloseNow()
 	guest.expect("peer-left")
@@ -188,6 +273,7 @@ func TestHostAwayEndsMeeting(t *testing.T) {
 }
 
 func TestHostReopensMeeting(t *testing.T) {
+	t.Parallel()
 	s, m, base, _ := setup(t)
 	first := dial(t, base, m.id, "Host", "test-key")
 	first.expect("welcome")
@@ -202,6 +288,7 @@ func TestHostReopensMeeting(t *testing.T) {
 }
 
 func TestOtherOriginsRejected(t *testing.T) {
+	t.Parallel()
 	_, m, base, _ := setup(t)
 	_, res, err := websocket.Dial(t.Context(), base+"/ws/"+m.id, &websocket.DialOptions{
 		HTTPHeader: http.Header{"Origin": {"https://evil.example"}},
@@ -212,6 +299,7 @@ func TestOtherOriginsRejected(t *testing.T) {
 }
 
 func TestShutdownWhileCreating(t *testing.T) {
+	t.Parallel()
 	started := make(chan struct{})
 	s := newServer("k", func(ctx context.Context) (*tunnel, error) {
 		close(started)
@@ -226,6 +314,7 @@ func TestShutdownWhileCreating(t *testing.T) {
 }
 
 func TestFindTunnelURL(t *testing.T) {
+	t.Parallel()
 	for line, want := range map[string]string{
 		`INF |  https://two-words-here.trycloudflare.com  |`:             "https://two-words-here.trycloudflare.com",
 		`failed to request: Post "https://api.trycloudflare.com/tunnel"`: "",
